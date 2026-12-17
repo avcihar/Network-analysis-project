@@ -1,0 +1,28 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.pytest_cache/
+
+# Sanal Ortamlar
+.venv/
+venv/
+env/
+
+# IDE & İşletim Sistemi
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+
+# Gizli Ortam Değişkenleri
+.env
+
+# Büyük İkili Üretilmiş Artifact Dosyaları
+# Not: .json, .csv ve .graphml gibi küçük metin çıktıları ekip paylaşımı için Git'te izlenebilir.
+# .pkl, .kv ve .npy gibi büyük ikili çıktılar yerel olarak üretilir.
+artifacts/*.pkl
+artifacts/*.kv
+artifacts/*.kv.*
+artifacts/*.npy

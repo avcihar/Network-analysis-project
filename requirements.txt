@@ -1,0 +1,16 @@
+networkx
+python-louvain
+numpy
+pandas
+scipy
+scikit-learn
+gensim
+node2vec
+nltk
+streamlit
+google-genai
+python-dotenv
+matplotlib
+seaborn
+plotly
+pytest
