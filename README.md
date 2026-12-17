@@ -17,7 +17,8 @@
 ├── README.md
 ├── src/
 │   ├── __init__.py
-│   ├── config.py                   # Merkezi dosya ve artifact yol sabitleri
+│   ├── config.py                   # Merkezi dosya, sürüm ve eşik sabitleri
+│   ├── contracts.py                # TypedDict şemaları ve artifact doğrulayıcıları
 │   ├── preprocess.py               # NLP temizleme hattı ve clean_ingredient()
 │   ├── build_graphs.py             # Bipartite (G_bi), PMI projeksiyon (G_proj), IDF/staple
 │   ├── sna_metrics.py              # SNA metrikleri, Louvain, core_subgraph.graphml
@@ -32,10 +33,13 @@
 │   └── visualize.py                # Derece dağılımı, merkezilik ve değerlendirme grafikleri
 ├── tests/
 │   ├── __init__.py
+│   ├── test_contracts.py           # Faz 1 kontrat şeması ve örnek veri testleri
 │   └── test_e2e.py                 # Uçtan uca arayüz ve kenar durum testleri
 ├── data/
 │   ├── raw/                        # Ham train.json ve test.json veri seti
-│   └── sample/                     # Paralel geliştirme için örnek küçük veri setleri
+│   └── sample/
+│       ├── sample_train.json       # 200 tarif (20 mutfak x 10) paralel geliştirme örneklemi
+│       └── sample_test.json        # 40 tarif etiketsiz paralel geliştirme örneklemi
 ├── artifacts/
 │   └── SCHEMA.md                   # Modüller arası dosya kontratları
 ├── visuals/
@@ -53,7 +57,7 @@
 
 | Ekip Üyesi | Ana Alan | Dosyalar | Çıktılar | Çapraz İnceleme |
 |---|---|---|---|---|
-| **1. Harun Avcı** | Sistem Mimarisi, Graf & Öneri/İkame Matematiği | `src/config.py`, `src/build_graphs.py`, `src/engine.py` (PPR & İkame) | `artifacts/SCHEMA.md`, `bipartite.pkl`, `projection_pmi.pkl`, `recipe_sets.pkl` | İbrahim'in metrik ve Node2Vec çıktıları |
+| **1. Harun Avcı** | Sistem Mimarisi, Graf & Öneri/İkame Matematiği | `src/config.py`, `src/contracts.py`, `src/build_graphs.py`, `src/engine.py` (PPR & İkame) | `artifacts/SCHEMA.md`, `data/sample/*`, `bipartite.pkl`, `projection_pmi.pkl`, `recipe_sets.pkl` | İbrahim'in metrik ve Node2Vec çıktıları |
 | **2. İbrahim Gündoğmuş** | SNA Metrikleri, Graf Öğrenme & Profil Tahmini | `src/sna_metrics.py`, `src/train_and_eval.py`, `src/engine.py` (Profil & İskelet) | `node_metrics.csv`, `louvain_clusters.json`, `core_subgraph.graphml`, `node2vec.kv`, `cuisine_centroids.json` | Hamza'nın AI Agent araç bağlantıları |
 | **3. Abdurrahman Güzel** | Veri/NLP Ön İşleme & Model Değerlendirme Testleri | `src/preprocess.py`, `src/eval.py` | `clean_train.json`, `clean_test.json`, `eval_report.json` | Harun'un graf ve ikame çıktıları |
 | **4. Muhammad Hamza İqbal** | Arayüz Çekirdeği & AI Agent Entegrasyonu | `src/agent_tools.py`, `app.py` | Çalışan Streamlit + Gemini Function Calling uygulaması | Beyzanur'un analitik sekmesi ve görselleri |
@@ -88,7 +92,13 @@ pip install -r requirements.txt
 copy .env.example .env
 ```
 
-### 2. Veri ve Modelleme Hattı (Faz 1–3)
+### 2. Kontrat Doğrulama ve Örnek Veri
+```bash
+python -m src.contracts
+python -m unittest discover -s tests -p "test_contracts.py" -v
+```
+
+### 3. Veri ve Modelleme Hattı (Faz 1–3)
 ```bash
 python -m src.preprocess
 python -m src.build_graphs
@@ -98,7 +108,7 @@ python -m src.eval
 python -m scripts.visualize
 ```
 
-### 3. Arayüz ve Testler
+### 4. Arayüz ve Testler
 ```bash
 streamlit run app.py
 pytest -v

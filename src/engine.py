@@ -6,8 +6,15 @@ Sahipler:
 - Harun Avcı: recommend_recipes(), find_contextual_substitutes() (~90-110 satır hedef)
 - İbrahim Gündoğmuş: predict_recipe_profile(), build_recipe_blueprint()
 Girdi: artifacts/ altındaki graf, küme ve embedding çıktıları
-Çıktı: Deterministik öneri, ikame, profil ve tarif iskeleti sözlükleri
+Çıktı: src.contracts içinde tanımlı deterministik yanıt zarfı sözlükleri
 """
+
+from src.contracts import (
+    ContextualSubstitutesResponse,
+    RecipeBlueprintResponse,
+    RecipeProfileResponse,
+    RecommendRecipesResponse,
+)
 
 
 # ==============================================================================
@@ -15,7 +22,10 @@ Girdi: artifacts/ altındaki graf, küme ve embedding çıktıları
 # ==============================================================================
 
 
-def recommend_recipes(ingredients: list[str], top_k: int = 10) -> list[dict]:
+def recommend_recipes(
+    ingredients: list[str],
+    top_k: int = 10,
+) -> RecommendRecipesResponse:
     """Ana malzemeleri öne çıkaran IDF-ağırlıklı Personalized PageRank (PPR)
     tabanlı tarif önerisi döndürür.
     """
@@ -26,7 +36,7 @@ def find_contextual_substitutes(
     target_ingredient: str,
     context_ingredients: list[str],
     top_k: int = 5,
-) -> list[dict]:
+) -> ContextualSubstitutesResponse:
     """Birlikte kullanım cezalı + bağlam PMI'lı bağlam duyarlı malzeme ikamesi bulur
     (ör. butter - all-purpose flour karışıklığını önleyecek şekilde).
     """
@@ -38,7 +48,7 @@ def find_contextual_substitutes(
 # ==============================================================================
 
 
-def predict_recipe_profile(ingredients: list[str]) -> dict:
+def predict_recipe_profile(ingredients: list[str]) -> RecipeProfileResponse:
     """test.json tarifleri ve canlı girdiler için 3 sinyalli
     (PPR + Louvain + Node2Vec) mutfak yakınlık profilini tahmin eder.
     """
@@ -48,7 +58,7 @@ def predict_recipe_profile(ingredients: list[str]) -> dict:
 def build_recipe_blueprint(
     ingredients: list[str],
     target_cuisine: str | None = None,
-) -> dict:
+) -> RecipeBlueprintResponse:
     """Verilen çekirdek malzemeler ve isteğe bağlı hedef mutfak için
     sıfırdan tarif iskeleti (eksik tamamlayıcılar + graf skorları) oluşturur.
     """
