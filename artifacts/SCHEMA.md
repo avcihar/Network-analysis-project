@@ -101,11 +101,13 @@ Etiketsiz (`cuisine` anahtarı **kesinlikle yok**) `9.944` temizlenmiş tarif li
 Tarif ve malzeme adlarının (ör. sayısal veya metin çakışmalarının) karışmaması için tarif düğümleri `recipe::<id>` ön eki (`RECIPE_NODE_PREFIX`) alır:
 - **Tarif düğümleri:** `node_id = "recipe::<id>"`, `node_type="recipe"`, `bipartite=0`, `cuisine: str`
 - **Malzeme düğümleri:** `node_id = "<kanonik_malzeme>"`, `node_type="ingredient"`, `bipartite=1`, `idf_weight: float`, `is_staple: bool`, `doc_freq: int`
-- **Kenarlar:** Yalnızca tarif düğümü ile malzeme düğümü arasında (aynı tip düğümler arası kenar yasaktır).
+- **Kenarlar:** Yalnızca tarif düğümü ile malzeme düğümü arasında (aynı tip düğümler arası kenar yasaktır); her kenar `weight = idf_weight` taşır.
 
 **IDF ve Staple Matematiksel Kontratı (`N` = eğitim tarif sayısı):**
 $$\text{idf}(i) = \ln\left(\frac{N + 1}{\text{df}(i) + 1}\right) + 1 \quad (> 0)$$
 $$\text{is\_staple}(i) = \left(\frac{\text{df}(i)}{N} \ge 0.15\right) \quad (\texttt{STAPLE\_DOC\_FREQ\_RATIO = 0.15})$$
+
+> **Faz 2 Gerçekleşen Çıktı (`src/build_graphs.py`):** `44.513` düğüm (`39.774` tarif + `4.739` malzeme), `423.516` kenar, `11` staple (`all-purpose flour`, `black pepper`, `butter`, `egg`, `garlic`, `olive oil`, `onion`, `salt`, `sugar`, `tomato`, `water`). `.pkl` dosyaları `.gitignore`'da olduğundan ekip üyeleri `python -m src.build_graphs` ile yerel ortamlarında (~5 sn) üretir.
 
 ### 4.4 `projection_pmi.pkl` (`G_proj`, `networkx.Graph`)
 Malzeme–malzeme projeksiyon grafı. Louvain ve Node2Vec pozitif kenar ağırlığı gerektirdiği için yalnızca **PPMI (Positive PMI)** kenarları saklanır:
@@ -113,7 +115,9 @@ Malzeme–malzeme projeksiyon grafı. Louvain ve Node2Vec pozitif kenar ağırl�
 - **Kenar Filtresi:** `cooccurrence >= 3` (`MIN_COOCCURRENCE_COUNT`) ve $\text{PMI}(u,v) > 0.0$ (`MIN_PMI_WEIGHT`).
 - **Kenar Ağırlığı:**
 $$\text{PMI}(u,v) = \log_2\left(\frac{P(u,v)}{P(u)\,P(v)}\right), \quad P(u) = \frac{\text{df}(u)}{N}, \quad P(u,v) = \frac{\text{cooccurrence}(u,v)}{N}$$
-- **Kenar Nitelikleri:** `weight: float` (`= PMI(u,v) > 0`), `cooccurrence: int` (`>= 3`).
+- **Kenar Nitelikleri:** `weight: float` (`= PMI(u,v) > 0`), `pmi: float`, `cooccurrence: int` (`>= 3`).
+
+> **Faz 2 Gerçekleşen Çıktı (`src/build_graphs.py`):** `2.676` bağlı düğüm, `57.008` PPMI kenarı, yoğunluk `0.01593`, **tek bağlantılı bileşen (`components = 1`)**. Bu sayede `src/sna_metrics.py` içindeki `diameter` ve `average_shortest_path_length` doğrudan tüm `G_proj` üzerinde hesaplanabilir.
 
 ### 4.5 `recipe_sets.pkl` (`dict[int, RecipeSetEntry]`)
 PPR öneri ve masked holdout testlerinde hızlı küme kesişimi/farkı için:
@@ -223,6 +227,9 @@ Tüm fonksiyonlar `src/agent_tools.py` (Gemini Function Calling) ve `app.py` (St
 ### Kenar Durum ve Hata Yönetimi Kuralı
 - Ham kullanıcı girdileri önce `src.preprocess.clean_ingredient()` ile normalize edilir.
 - Grafta bulunmayan malzemeler `unknown_ingredients` listesine eklenir; hiçbir geçersiz/boş girdide sistem istisna fırlatmaz, boş liste + açıklayıcı `warnings` mesajı döndürür.
+- **Faz 2 Uygulama Notu (`src/engine.py` — Harun Avcı 1. Bölüm Tamamlandı):**
+  - `recommend_recipes()`: SciPy seyrek sütun-stokastik matris üzerinde $\alpha = 0.85$ IDF-ağırlıklı PPR (`staple` teleport ölçeği `0.35`) + simetrik derece normalizasyonu ($\text{score}_r = x_r / \sqrt{|r|}$, ~95 ms/sorgu).
+  - `find_contextual_substitutes()`: Sönümlenmiş mutfak eşlemeli kontrastif ikame sinyali + `G_proj` bağlam PPMI + yapısal kosinüs benzerliği + birlikte kullanım cezası ($\exp(-1.8\,\text{PPMI} - 4.0\,\text{excess})$). `butter` + `["chicken", "tomato paste", "tomato"]` sorgusunda `#1 olive oil` döner ve `all-purpose flour` elenir.
 
 ---
 

@@ -26,3 +26,6 @@ artifacts/*.pkl
 artifacts/*.kv
 artifacts/*.kv.*
 artifacts/*.npy
+
+# Kişisel / Yerel Raporlar (GitHub'a yüklenmez)
+docs/harun_faz2_rapor.md
