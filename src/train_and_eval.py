@@ -27,7 +27,7 @@ from src.config import (
     NODE2VEC_KV_PATH,
     PROJECTION_PMI_PATH,
 )
-from src.contracts import ATTR_WEIGHT, CUISINES
+from src.contracts import ATTR_WEIGHT, CUISINES, validate_cuisine_centroids
 
 
 def _biased_random_walks(
@@ -40,6 +40,19 @@ def _biased_random_walks(
 ) -> list[list[str]]:
     rng = random.Random(seed)
     nodes = list(g_proj.nodes())
+
+    # Komşu listeleri ve ağırlıklarını döngü öncesi önbellekle (~5x hızlanma)
+    adj_nbrs: dict[str, list[str]] = {}
+    adj_weights: dict[str, list[float]] = {}
+    adj_sets: dict[str, set[str]] = {}
+    for u in nodes:
+        nbrs = list(g_proj.neighbors(u))
+        adj_nbrs[u] = nbrs
+        adj_weights[u] = [float(g_proj[u][n].get(ATTR_WEIGHT, 1.0)) for n in nbrs]
+        adj_sets[u] = set(nbrs)
+
+    inv_p = 1.0 / p
+    inv_q = 1.0 / q
     walks: list[list[str]] = []
 
     for _ in range(num_walks):
@@ -48,22 +61,19 @@ def _biased_random_walks(
             walk = [start]
             while len(walk) < walk_length:
                 curr = walk[-1]
-                nbrs = list(g_proj.neighbors(curr))
+                nbrs = adj_nbrs[curr]
                 if not nbrs:
                     break
+                base_w = adj_weights[curr]
                 if len(walk) == 1:
-                    weights = [float(g_proj[curr][n].get(ATTR_WEIGHT, 1.0)) for n in nbrs]
+                    weights = base_w
                 else:
                     prev = walk[-2]
-                    weights = []
-                    for n in nbrs:
-                        w = float(g_proj[curr][n].get(ATTR_WEIGHT, 1.0))
-                        if n == prev:
-                            weights.append(w / p)
-                        elif g_proj.has_edge(n, prev):
-                            weights.append(w)
-                        else:
-                            weights.append(w / q)
+                    prev_set = adj_sets[prev]
+                    weights = [
+                        (w * inv_p) if n == prev else (w if n in prev_set else w * inv_q)
+                        for n, w in zip(nbrs, base_w)
+                    ]
                 walk.append(rng.choices(nbrs, weights=weights, k=1)[0])
             walks.append(walk)
     return walks
@@ -107,9 +117,6 @@ def train_node2vec(
     norms = np.linalg.norm(embeddings, axis=1, keepdims=True)
     embeddings = np.divide(embeddings, norms, out=np.zeros_like(embeddings), where=norms > 0)
 
-    npz_path = output_path.parent / "node2vec_vectors.npz"
-    np.savez(npz_path, nodes=np.array(nodes), vectors=embeddings)
-
     try:
         from gensim.models import KeyedVectors
 
@@ -152,7 +159,7 @@ def compute_adamic_adar_scores(g_proj: nx.Graph, ebunch=None) -> list[tuple[str,
 
 
 def main() -> None:
-    """Node2Vec eğitimini ve mutfak centroid hesaplamasını çalıştırır."""
+    """Node2Vec eğitimini ve mutfak centroid hesaplamasını çalıştırıp doğrular."""
     ARTIFACTS_DIR.mkdir(parents=True, exist_ok=True)
     with PROJECTION_PMI_PATH.open("rb") as fh:
         g_proj: nx.Graph = pickle.load(fh)
@@ -161,6 +168,10 @@ def main() -> None:
 
     embeddings = train_node2vec(g_proj, NODE2VEC_KV_PATH)
     centroids = compute_cuisine_centroids(train_recipes, embeddings)
+
+    errors = validate_cuisine_centroids(centroids)
+    if errors:
+        raise ValueError(f"cuisine_centroids.json kontrat doğrulamasından geçemedi: {errors[:5]}")
 
     with CUISINE_CENTROIDS_PATH.open("w", encoding="utf-8") as fh:
         json.dump(centroids, fh, ensure_ascii=False, indent=2)

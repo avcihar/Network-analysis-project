@@ -15,10 +15,14 @@ from src.build_graphs import (
 )
 from src.config import (
     BIPARTITE_GRAPH_PATH,
+    CUISINE_CENTROIDS_PATH,
+    LOUVAIN_CLUSTERS_PATH,
+    NODE2VEC_KV_PATH,
     PROJECTION_PMI_PATH,
     RECIPE_SETS_PATH,
 )
 from src.contracts import (
+    CUISINE_SET,
     validate_bipartite_graph,
     validate_projection_graph,
     validate_recipe_sets,
@@ -133,11 +137,52 @@ class TestHarunFaz2Integration(unittest.TestCase):
         self.assertNotIn("all-purpose flour", [c["ingredient"] for c in no_ctx["substitutes"]])
         self.assertTrue(no_ctx["warnings"])
 
-    def test_ibrahim_engine_stubs_remain_untouched(self) -> None:
-        with self.assertRaises(NotImplementedError):
-            predict_recipe_profile(["garlic", "tomato"])
-        with self.assertRaises(NotImplementedError):
-            build_recipe_blueprint(["garlic", "tomato"])
+    @unittest.skipUnless(
+        LOUVAIN_CLUSTERS_PATH.exists()
+        and CUISINE_CENTROIDS_PATH.exists()
+        and NODE2VEC_KV_PATH.exists(),
+        "Faz 2 profil artifact'ları (louvain/node2vec/centroids) üretilmediği için atlandı.",
+    )
+    def test_predict_recipe_profile_three_signals_and_louvain_discrimination(self) -> None:
+        mex = predict_recipe_profile(["tortilla", "cilantro", "lime juice", "jalapeno", "avocado"])
+        self.assertEqual(mex["predicted_cuisine"], "mexican")
+        self.assertTrue(mex["dominant_communities"])
+        scores_by_cui = {item["cuisine"]: item for item in mex["top_cuisines"]}
+        self.assertGreater(scores_by_cui["mexican"]["louvain_score"], 0.5)
+        # H4 regresyon: Louvain skoru sabit değil, mutfaklar arasında ayrım yapmalı
+        distinct_louv = {item["louvain_score"] for item in mex["top_cuisines"]}
+        self.assertGreater(len(distinct_louv), 1)
+
+        ita = predict_recipe_profile(["garlic", "tomato", "olive oil", "basil", "parmesan cheese"])
+        self.assertEqual(ita["predicted_cuisine"], "italian")
+
+        bad = predict_recipe_profile(["", "bilinmeyen_urun_999"])
+        self.assertIsNone(bad["predicted_cuisine"])
+        self.assertEqual(bad["top_cuisines"], [])
+        self.assertTrue(bad["warnings"])
+
+    @unittest.skipUnless(
+        LOUVAIN_CLUSTERS_PATH.exists()
+        and CUISINE_CENTROIDS_PATH.exists()
+        and NODE2VEC_KV_PATH.exists(),
+        "Faz 2 profil artifact'ları (louvain/node2vec/centroids) üretilmediği için atlandı.",
+    )
+    def test_build_recipe_blueprint_edge_cases(self) -> None:
+        # H1 regresyon: G_bi'de olup G_proj'da olmayan nadir malzeme KeyError fırlatmamalı
+        bp_rare = build_recipe_blueprint(["white almond bark", "garlic"])
+        self.assertIn(bp_rare["target_cuisine"], CUISINE_SET)
+        self.assertTrue(bp_rare["suggested_additions"])
+
+        # H5 regresyon: Geçersiz target_cuisine uyarılıp otomatik tahmine dönmeli
+        bp_bad_cui = build_recipe_blueprint(["garlic", "olive oil"], target_cuisine="mars_mutfagi")
+        self.assertTrue(any("Geçersiz hedef mutfak" in w for w in bp_bad_cui["warnings"]))
+        self.assertIn(bp_bad_cui["target_cuisine"], CUISINE_SET)
+        self.assertTrue(bp_bad_cui["suggested_additions"])
+
+        bp_empty = build_recipe_blueprint([], target_cuisine=None)
+        self.assertIsNone(bp_empty["target_cuisine"])
+        self.assertEqual(bp_empty["suggested_additions"], [])
+        self.assertTrue(bp_empty["warnings"])
 
 
 if __name__ == "__main__":

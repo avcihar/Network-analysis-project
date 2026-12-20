@@ -4,11 +4,12 @@ from __future__ import annotations
 
 Sahipler:
 - Harun Avcı: recommend_recipes(), find_contextual_substitutes() (Faz 2 — Tamamlandı)
-- İbrahim Gündoğmuş: predict_recipe_profile(), build_recipe_blueprint() (Faz 2 — Beklemede)
+- İbrahim Gündoğmuş: predict_recipe_profile(), build_recipe_blueprint() (Faz 2 — Tamamlandı)
 Girdi: artifacts/ altındaki graf, küme ve embedding çıktıları
 Çıktı: src.contracts içinde tanımlı deterministik yanıt zarfı sözlükleri
 """
 
+import json
 import math
 import pickle
 from collections import Counter, defaultdict
@@ -20,6 +21,9 @@ from scipy import sparse
 
 from src.config import (
     BIPARTITE_GRAPH_PATH,
+    CUISINE_CENTROIDS_PATH,
+    LOUVAIN_CLUSTERS_PATH,
+    NODE2VEC_KV_PATH,
     PROJECTION_PMI_PATH,
     RECIPE_SETS_PATH,
 )
@@ -28,6 +32,7 @@ from src.contracts import (
     ATTR_IS_STAPLE,
     ATTR_WEIGHT,
     BI_NODE_TYPE_KEY,
+    CUISINE_SET,
     NODE_TYPE_INGREDIENT,
     NODE_TYPE_RECIPE,
     ContextualSubstitutesResponse,
@@ -192,8 +197,9 @@ def _set_engine_state_for_tests(g_bi, g_proj, recipe_sets: dict[int, RecipeSetEn
 
 def _reset_engine_cache() -> None:
     """Önbelleği temizler."""
-    global _ENGINE_CACHE
+    global _ENGINE_CACHE, _PROFILE_CACHE
     _ENGINE_CACHE = None
+    _PROFILE_CACHE = None
 
 
 def _normalize_query_list(
@@ -538,18 +544,59 @@ def find_contextual_substitutes(
 # ==============================================================================
 # 2. Bölüm: Mutfak Profili Tahmini ve Tarif İskeleti (Sahip: İbrahim Gündoğmuş)
 # ==============================================================================
-import json
-from src.config import (
-    CUISINE_CENTROIDS_PATH,
-    LOUVAIN_CLUSTERS_PATH,
-    NODE2VEC_KV_PATH,
-)
-
-_PROFILE_CACHE: tuple[dict[str, int], dict[str, np.ndarray], dict[str, np.ndarray]] | None = None
 
 
-def _get_profile_artifacts() -> tuple[dict[str, int], dict[str, np.ndarray], dict[str, np.ndarray]]:
-    """Louvain kümeleri, mutfak centroid'leri ve Node2Vec vektörlerini önbellekli yükler."""
+@dataclass
+class _ProfileArtifactsState:
+    """Louvain kümeleri, topluluk-mutfak olasılıkları, centroid ve Node2Vec önbelleği."""
+
+    node_to_comm: dict[str, int]
+    comm_cuisine_probs: dict[int, dict[str, float]]
+    centroids: dict[str, np.ndarray]
+    wv: dict[str, np.ndarray]
+
+
+_PROFILE_CACHE: _ProfileArtifactsState | None = None
+
+
+def _load_node2vec_vectors() -> dict[str, np.ndarray]:
+    """Node2Vec vektörlerini resmi `node2vec.kv` kontratından (Gensim veya pickle) yükler."""
+    try:
+        from gensim.models import KeyedVectors
+
+        kv = KeyedVectors.load(str(NODE2VEC_KV_PATH), mmap="r")
+        return {key: np.asarray(kv[key], dtype=np.float32) for key in kv.index_to_key}
+    except Exception:
+        with NODE2VEC_KV_PATH.open("rb") as fh:
+            payload = pickle.load(fh)
+        return {
+            str(n): np.asarray(vec, dtype=np.float32)
+            for n, vec in zip(payload["nodes"], payload["vectors"])
+        }
+
+
+def _compute_comm_cuisine_probs(
+    state: _GraphEngineState,
+    node_to_comm: dict[str, int],
+) -> dict[int, dict[str, float]]:
+    """Her Louvain topluluğu k için IDF-ağırlıklı P(cuisine | community = k) dağılımı."""
+    comm_cui_mass: dict[int, dict[str, float]] = defaultdict(lambda: defaultdict(float))
+    for entry in state.recipe_sets.values():
+        cuisine = entry["cuisine"]
+        for ing in entry["ingredients"]:
+            cid = node_to_comm.get(ing)
+            if cid is not None:
+                comm_cui_mass[cid][cuisine] += state.idf_weights.get(ing, 1.0)
+
+    probs: dict[int, dict[str, float]] = {}
+    for cid, cui_map in comm_cui_mass.items():
+        total = sum(cui_map.values()) or 1.0
+        probs[cid] = {cui: mass / total for cui, mass in cui_map.items()}
+    return probs
+
+
+def _get_profile_artifacts(state: _GraphEngineState) -> _ProfileArtifactsState:
+    """Louvain kümeleri, topluluk-mutfak dağılımı, centroid ve Node2Vec vektörlerini önbellekli yükler."""
     global _PROFILE_CACHE
     if _PROFILE_CACHE is None:
         with LOUVAIN_CLUSTERS_PATH.open("r", encoding="utf-8") as fh:
@@ -563,17 +610,14 @@ def _get_profile_artifacts() -> tuple[dict[str, int], dict[str, np.ndarray], dic
                 c: np.asarray(vec, dtype=np.float32) for c, vec in json.load(fh).items()
             }
 
-        npz_path = NODE2VEC_KV_PATH.parent / "node2vec_vectors.npz"
-        if npz_path.exists():
-            npz = np.load(npz_path, allow_pickle=False)
-            wv = {str(n): vec.astype(np.float32) for n, vec in zip(npz["nodes"], npz["vectors"])}
-        else:
-            from gensim.models import KeyedVectors
-
-            kv = KeyedVectors.load(str(NODE2VEC_KV_PATH), mmap="r")
-            wv = {key: np.asarray(kv[key], dtype=np.float32) for key in kv.index_to_key}
-
-        _PROFILE_CACHE = (node_to_comm, centroids, wv)
+        wv = _load_node2vec_vectors()
+        comm_cuisine_probs = _compute_comm_cuisine_probs(state, node_to_comm)
+        _PROFILE_CACHE = _ProfileArtifactsState(
+            node_to_comm=node_to_comm,
+            comm_cuisine_probs=comm_cuisine_probs,
+            centroids=centroids,
+            wv=wv,
+        )
     return _PROFILE_CACHE
 
 
@@ -582,7 +626,7 @@ def predict_recipe_profile(ingredients: list[str]) -> RecipeProfileResponse:
     (PPR + Louvain + Node2Vec) mutfak yakınlık profilini tahmin eder.
     """
     state = _get_engine_state()
-    node_to_comm, centroids, wv = _get_profile_artifacts()
+    prof = _get_profile_artifacts(state)
     known, unknown = _normalize_query_list(ingredients or [], state.node_to_idx)
     known = [ing for ing in known if ing in state.idf_weights]
 
@@ -601,13 +645,13 @@ def predict_recipe_profile(ingredients: list[str]) -> RecipeProfileResponse:
         }
 
     # Sinyal 1: Node2Vec Centroid Kosinüs Benzerliği
-    emb_ings = [i for i in known if i in wv]
+    emb_ings = [i for i in known if i in prof.wv]
     if emb_ings:
-        q_vec = np.mean([wv[i] for i in emb_ings], axis=0)
+        q_vec = np.mean([prof.wv[i] for i in emb_ings], axis=0)
         q_vec = q_vec / (float(np.linalg.norm(q_vec)) + 1e-9)
-        n2v_scores = {c: max(0.0, float(np.dot(q_vec, cv))) for c, cv in centroids.items()}
+        n2v_scores = {c: max(0.0, float(np.dot(q_vec, cv))) for c, cv in prof.centroids.items()}
     else:
-        n2v_scores = {c: 0.0 for c in centroids}
+        n2v_scores = {c: 0.0 for c in prof.centroids}
 
     # Sinyal 2: Harun'un recommend_recipes (IDF-PPR) çıktısından mutfak dağılımı
     ppr_resp = recommend_recipes(known, top_k=30)
@@ -615,18 +659,35 @@ def predict_recipe_profile(ingredients: list[str]) -> RecipeProfileResponse:
     for rec in ppr_resp["recommendations"]:
         ppr_by_cuisine[rec["cuisine"]] += rec["score"]
     max_ppr = max(ppr_by_cuisine.values(), default=1.0) or 1.0
-    ppr_scores = {c: ppr_by_cuisine.get(c, 0.0) / max_ppr for c in centroids}
+    ppr_scores = {c: ppr_by_cuisine.get(c, 0.0) / max_ppr for c in prof.centroids}
 
-    # Sinyal 3: Louvain Topluluk Uyum Skoru
-    comm_counts = Counter(node_to_comm[i] for i in known if i in node_to_comm)
+    # Sinyal 3: Gerçek Louvain Topluluk-Mutfak Uyum Skoru (IDF-ağırlıklı P(cuisine | comm))
+    comm_counts = Counter(prof.node_to_comm[i] for i in known if i in prof.node_to_comm)
     dominant_communities = [cid for cid, _ in comm_counts.most_common(3)]
-    louvain_base = (comm_counts.most_common(1)[0][1] / len(known)) if comm_counts else 0.0
+    comm_idf_mass: dict[int, float] = defaultdict(float)
+    for ing in known:
+        cid = prof.node_to_comm.get(ing)
+        if cid is not None:
+            comm_idf_mass[cid] += state.idf_weights.get(ing, 1.0)
+    total_comm_mass = sum(comm_idf_mass.values())
+
+    louv_raw: dict[str, float] = {}
+    for c in prof.centroids:
+        if total_comm_mass > 0.0:
+            louv_raw[c] = sum(
+                (mass / total_comm_mass) * prof.comm_cuisine_probs.get(cid, {}).get(c, 0.0)
+                for cid, mass in comm_idf_mass.items()
+            )
+        else:
+            louv_raw[c] = 0.0
+    max_louv = max(louv_raw.values(), default=1.0) or 1.0
+    louv_scores = {c: louv_raw[c] / max_louv for c in prof.centroids}
 
     scored_cuisines = []
-    for c in centroids:
+    for c in prof.centroids:
         s_n2v = n2v_scores[c]
         s_ppr = ppr_scores[c]
-        s_louv = louvain_base * (1.0 if s_ppr > 0.0 else 0.5)
+        s_louv = louv_scores[c]
         combined = 0.45 * s_ppr + 0.40 * s_n2v + 0.15 * s_louv
         scored_cuisines.append(
             {
@@ -638,7 +699,7 @@ def predict_recipe_profile(ingredients: list[str]) -> RecipeProfileResponse:
             }
         )
 
-    scored_cuisines.sort(key=lambda x: -x["combined_score"])
+    scored_cuisines.sort(key=lambda x: (-x["combined_score"], x["cuisine"]))
     predicted = scored_cuisines[0]["cuisine"] if scored_cuisines else None
 
     return {
@@ -659,14 +720,25 @@ def build_recipe_blueprint(
     sıfırdan tarif iskeleti (eksik tamamlayıcılar + graf skorları) oluşturur.
     """
     state = _get_engine_state()
-    _, centroids, wv = _get_profile_artifacts()
+    prof = _get_profile_artifacts(state)
     known, unknown = _normalize_query_list(ingredients or [], state.node_to_idx)
     known = [ing for ing in known if ing in state.idf_weights]
 
     warnings: list[str] = []
     if unknown:
         warnings.append(f"Grafta bulunmayan malzemeler yok sayıldı: {', '.join(unknown)}")
-    if not known and not target_cuisine:
+
+    resolved_cuisine: str | None = None
+    if target_cuisine is not None:
+        normalized_cuisine = str(target_cuisine).strip().lower()
+        if normalized_cuisine in CUISINE_SET:
+            resolved_cuisine = normalized_cuisine
+        else:
+            warnings.append(
+                f"Geçersiz hedef mutfak ({target_cuisine!r}) yok sayıldı; 20 kanonik mutfaktan biri olmalıdır."
+            )
+
+    if not known and resolved_cuisine is None:
         warnings.append("En az bir geçerli malzeme veya hedef mutfak belirtilmelidir.")
         return {
             "seed_ingredients": [],
@@ -677,27 +749,26 @@ def build_recipe_blueprint(
             "warnings": warnings,
         }
 
-    resolved_cuisine = target_cuisine
     if resolved_cuisine is None and known:
         profile = predict_recipe_profile(known)
         resolved_cuisine = profile["predicted_cuisine"]
 
-    c_vec = centroids.get(resolved_cuisine) if resolved_cuisine else None
+    c_vec = prof.centroids.get(resolved_cuisine) if resolved_cuisine else None
     ppr_resp = recommend_recipes(known, top_k=5) if known else {"recommendations": []}
     reference_recipes = ppr_resp["recommendations"]
 
     exclude = set(known)
     cand_scores: list[tuple[str, float, bool]] = []
-    for node, vec in wv.items():
+    for node, vec in prof.wv.items():
         if node in exclude or node not in state.ppmi_adj:
             continue
         cuisine_sim = max(0.0, float(np.dot(vec, c_vec))) if c_vec is not None else 0.0
-        pmi_sum = sum(state.ppmi_adj[s].get(node, 0.0) for s in known)
+        pmi_sum = sum(state.ppmi_adj.get(s, {}).get(node, 0.0) for s in known)
         total = 0.55 * cuisine_sim + 0.45 * min(pmi_sum / 5.0, 1.0)
         if total > 0.0:
             cand_scores.append((node, round(float(total), 4), bool(state.is_staple.get(node, False))))
 
-    cand_scores.sort(key=lambda x: -x[1])
+    cand_scores.sort(key=lambda x: (-x[1], x[0]))
     suggested_additions = [
         {
             "ingredient": ing,

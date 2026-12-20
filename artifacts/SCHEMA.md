@@ -141,7 +141,10 @@ garlic,1240,342.18,0.0412,0.285,2,2.68,True
 - `idf_weight`: `> 0.0`
 - `is_staple`: `"True"` veya `"False"`
 
+> **Faz 2 Gerçekleşen Çıktı (`src/sna_metrics.py`):** `2.676` satır, ters-PPMI mesafeli (`distance = 1 / PPMI`) Betweenness Centrality ile öne çıkan köprü malzemeler: `sugar` (`0.0367`), `olive oil` (`0.0303`), `butter` (`0.0269`), `water` (`0.0216`), `soy sauce` (`0.0215`), `salt` (`0.0195`).
+
 ### 4.7 `louvain_clusters.json` (`LouvainClustersArtifact`)
+> **Faz 2 Gerçekleşen Çıktı:** `6` mutfak topluluğu (`modularity = 0.4589`, `diameter = 4`, `avg_shortest_path = 2.2584`, `density = 0.015928`) — Cajun/Güney ABD (`0`), Hint (`1`), Akdeniz/İtalyan (`2`), Doğu-Güneydoğu Asya (`3`), Meksika (`4`), Fırıncılık/Tatlı (`5`).
 ```json
 {
   "node_to_community": {
@@ -167,12 +170,13 @@ garlic,1240,342.18,0.0412,0.285,2,2.68,True
 Gephi üzerinde görselleştirme için en yüksek dereceli/ağırlıklı çekirdek alt graf (`CORE_SUBGRAPH_TOP_N = 300`).
 - **Zorunlu Düğüm Nitelikleri (`CORE_SUBGRAPH_NODE_ATTRS`):** `label`, `community_id`, `degree`, `weighted_degree`, `betweenness_centrality`, `clustering_coefficient`, `idf_weight`, `is_staple`.
 - **Zorunlu Kenar Nitelikleri:** `weight` (`> 0`).
+- **Faz 2 Gerçekleşen Çıktı:** `300` düğüm, `13.847` kenar (`[VALID]`).
 
 ### 4.9 `node2vec.kv`
-`gensim.models.KeyedVectors` formatında kaydedilmiş malzeme gömme vektörleri (anahtarlar `G_proj` içindeki kanonik malzeme adlarıyla birebir eşleşir).
+`gensim.models.KeyedVectors` veya Python 3.13 uyumlu pickle sözlüğü (`{"nodes": list[str], "vectors": ndarray}`, `2.676 × 64` L2-normalize) formatında kaydedilmiş malzeme gömme vektörleri. `src/contracts.py` ve `src/engine.py` her iki formatı da destekler; ikili dosya `.gitignore`'dadır (`python -m src.train_and_eval` ile ~25 sn içinde yerel üretilir).
 
 ### 4.10 `cuisine_centroids.json`
-Anahtar kümesi tam olarak 20 mutfaktan (`CUISINES`) oluşan sözlük; tüm değerler aynı pozitif boyutta sonlu float listesi olmalıdır.
+Anahtar kümesi tam olarak 20 mutfaktan (`CUISINES`) oluşan sözlük; tüm değerler aynı pozitif boyutta (`dim = 64`) sonlu float listesi olmalıdır (`[VALID]`).
 ```json
 {
   "italian": [0.012, -0.045],
@@ -227,9 +231,11 @@ Tüm fonksiyonlar `src/agent_tools.py` (Gemini Function Calling) ve `app.py` (St
 ### Kenar Durum ve Hata Yönetimi Kuralı
 - Ham kullanıcı girdileri önce `src.preprocess.clean_ingredient()` ile normalize edilir.
 - Grafta bulunmayan malzemeler `unknown_ingredients` listesine eklenir; hiçbir geçersiz/boş girdide sistem istisna fırlatmaz, boş liste + açıklayıcı `warnings` mesajı döndürür.
-- **Faz 2 Uygulama Notu (`src/engine.py` — Harun Avcı 1. Bölüm Tamamlandı):**
-  - `recommend_recipes()`: SciPy seyrek sütun-stokastik matris üzerinde $\alpha = 0.85$ IDF-ağırlıklı PPR (`staple` teleport ölçeği `0.35`) + simetrik derece normalizasyonu ($\text{score}_r = x_r / \sqrt{|r|}$, ~95 ms/sorgu).
-  - `find_contextual_substitutes()`: Sönümlenmiş mutfak eşlemeli kontrastif ikame sinyali + `G_proj` bağlam PPMI + yapısal kosinüs benzerliği + birlikte kullanım cezası ($\exp(-1.8\,\text{PPMI} - 4.0\,\text{excess})$). `butter` + `["chicken", "tomato paste", "tomato"]` sorgusunda `#1 olive oil` döner ve `all-purpose flour` elenir.
+- **Faz 2 Uygulama Notu (`src/engine.py` — 1. ve 2. Bölüm Tamamlandı):**
+  - `recommend_recipes()` (Harun): SciPy seyrek sütun-stokastik matris üzerinde $\alpha = 0.85$ IDF-ağırlıklı PPR (`staple` teleport ölçeği `0.35`) + simetrik derece normalizasyonu ($\text{score}_r = x_r / \sqrt{|r|}$, ~95 ms/sorgu).
+  - `find_contextual_substitutes()` (Harun): Sönümlenmiş mutfak eşlemeli kontrastif ikame sinyali + `G_proj` bağlam PPMI + yapısal kosinüs benzerliği + birlikte kullanım cezası ($\exp(-1.8\,\text{PPMI} - 4.0\,\text{excess})$). `butter` + `["chicken", "tomato paste", "tomato"]` sorgusunda `#1 olive oil` döner ve `all-purpose flour` elenir.
+  - `predict_recipe_profile()` (İbrahim + Çapraz İnceleme): 3 sinyalli mutfak profili (`0.45` PPR + `0.40` Node2Vec centroid kosinüsü + `0.15` IDF-ağırlıklı gerçek $P(\text{cuisine}\mid\text{community})$ Louvain sinyali).
+  - `build_recipe_blueprint()` (İbrahim + Çapraz İnceleme): Node2Vec mutfak centroid benzerliği + `G_proj` bağlam PPMI ile tamamlayıcı önerisi; `G_bi`'ye özel nadir malzemeler ve geçersiz `target_cuisine` girdileri için güvenli hata/uyarı yönetimi eklendi.
 
 ---
 

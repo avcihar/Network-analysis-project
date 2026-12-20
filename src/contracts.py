@@ -680,16 +680,35 @@ def _load_pickle_safe(path: Path) -> tuple[object | None, str | None]:
 def _validate_node2vec_kv(path: Path) -> list[str]:
     if not path.exists():
         return [f"node2vec.kv bulunamadı: {path}"]
+
+    # 1. Gensim KeyedVectors formatı dene (kuruluysa)
     try:
         from gensim.models import KeyedVectors
-    except ImportError:
-        return []
-    try:
+
         kv = KeyedVectors.load(str(path), mmap="r")
         if len(kv) == 0:
             return ["node2vec.kv içinde hiç vektör bulunamadı."]
-    except Exception as exc:
-        return [f"node2vec.kv yüklenemedi: {exc}"]
+        return []
+    except ImportError:
+        pass
+    except Exception:
+        # Gensim kurulu ama dosya pickle fallback formatında olabilir; aşağıda doğrula
+        pass
+
+    # 2. Pickle fallback formatı ({"nodes": list[str], "vectors": 2D array})
+    obj, err = _load_pickle_safe(path)
+    if err:
+        return [f"node2vec.kv geçerli KeyedVectors veya pickle formatında yüklenemedi: {err}"]
+    if not isinstance(obj, dict) or "nodes" not in obj or "vectors" not in obj:
+        return ["node2vec.kv pickle sözlüğü 'nodes' ve 'vectors' anahtarlarını içermelidir."]
+    nodes = obj["nodes"]
+    vectors = obj["vectors"]
+    if not isinstance(nodes, list) or len(nodes) == 0:
+        return ["node2vec.kv içindeki 'nodes' boş olmayan bir liste olmalıdır."]
+    if len(vectors) != len(nodes):
+        return [
+            f"node2vec.kv düğüm ({len(nodes)}) ve vektör ({len(vectors)}) sayıları eşleşmiyor."
+        ]
     return []
 
 

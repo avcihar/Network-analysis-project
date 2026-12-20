@@ -69,8 +69,8 @@
 ## Faz Bazlı İş Akışı
 
 - **Faz 1 — Kontrat & Temiz Veri (`TAMAMLANDI`):** Harun mimari klasör iskeletini, `src/contracts.py` ve `artifacts/SCHEMA.md` kontratlarını açtı; Abdurrahman `src/preprocess.py` ile temizlenmiş `clean_train.json` (`39.774` tarif, `4.739` kanonik malzeme) ve `clean_test.json` (`9.944` tarif) dosyalarını üretti.
-- **Faz 2 — Matematiksel Çekirdek (`DEVAM EDİYOR — Harun Bölümü Tamamlandı`):** Harun `src/build_graphs.py` (`bipartite.pkl`, `projection_pmi.pkl`, `recipe_sets.pkl`) ve `src/engine.py` 1. bölümü (derece-normalize IDF-PPR tarif önerisi + birlikte kullanım cezalı ve bağlam PMI'lı ikame motoru) tamamladı. Sıradaki adım: İbrahim'in `sna_metrics.py`, `train_and_eval.py` ve `engine.py` 2. bölümü (`python -m src.build_graphs` yerel çalıştırılarak `.pkl` dosyaları ~5 sn içinde üretilir).
-- **Faz 3 — Test, Görselleştirme & Arayüz:** Abdurrahman `eval.py` erken baseline raporu çıkardı (Faz 2 tamamlanınca gerçek graf ve `engine.py` ile güncellenecek); Beyzanur Gephi/Python görsellerini ve analitik sekmeyi hazırlar; Hamza Gemini Agent ve Streamlit uygulamasını ayağa kaldırır.
+- **Faz 2 — Matematiksel Çekirdek (`TAMAMLANDI — 11/11 Artifact [VALID]`):** Harun `src/build_graphs.py` (`bipartite.pkl`, `projection_pmi.pkl`, `recipe_sets.pkl`) ve `src/engine.py` 1. bölümü (derece-normalize IDF-PPR öneri + bağlamsal ikame) tamamladı; İbrahim `src/sna_metrics.py` (`node_metrics.csv`, `louvain_clusters.json`, `core_subgraph.graphml`), `src/train_and_eval.py` (`node2vec.kv`, `cuisine_centroids.json`) ve `src/engine.py` 2. bölümü (`predict_recipe_profile`, `build_recipe_blueprint`) tamamladı ve çapraz inceleme düzeltmeleri doğrulandı.
+- **Faz 3 — Test, Görselleştirme & Arayüz (`BAŞLAMAYA HAZIR`):** Abdurrahman `eval.py` erken baseline raporunu gerçek `projection_pmi.pkl` ve `engine.py` ile günceller; Beyzanur `core_subgraph.graphml` ve `node_metrics.csv` üzerinden Gephi/Python görsellerini ve analitik sekmeyi hazırlar; Hamza Gemini Agent ve Streamlit uygulamasını ayağa kaldırır.
 - **Faz 4 — Uçtan Uca Kontrol & Ortak Rapor:** Beyzanur sistemi gerçek senaryolarla test eder (`tests/test_e2e.py`, `docs/test_report.md`); hatalar kapatılır ve ekip ortak raporu tamamlar.
 
 ---
@@ -101,7 +101,7 @@ python -m unittest discover -s tests -p "test_faz2_harun.py" -v
 ```
 
 ### 3. Veri ve Modelleme Hattı (Faz 1–3)
-> **Not:** `artifacts/*.pkl` dosyaları `.gitignore` ile hariç tutulduğundan ekip üyeleri (özellikle Faz 2 İbrahim) `python -m src.build_graphs` komutunu yerel ortamda 1 kez çalıştırarak (~5 sn) `bipartite.pkl`, `projection_pmi.pkl` ve `recipe_sets.pkl` çıktılarını üretir.
+> **Not:** `artifacts/*.pkl` ve `artifacts/*.kv` ikili dosyaları `.gitignore` ile hariç tutulur; yerel ortamda `python -m src.build_graphs` (~5 sn) ve `python -m src.train_and_eval` (~25 sn) çalıştırılarak üretilir. Metin/XML çıktıları (`clean_*.json`, `node_metrics.csv`, `louvain_clusters.json`, `core_subgraph.graphml`, `cuisine_centroids.json`, `eval_report.json`) doğrudan repoda paylaşılır.
 ```bash
 python -m src.preprocess
 python -m src.build_graphs

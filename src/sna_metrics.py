@@ -2,7 +2,7 @@ from __future__ import annotations
 
 """SNA Metrikleri, Louvain Topluluk Tespiti ve Gephi Dışa Aktarımı.
 
-Sahip: İbrahim Gündoğmuş (~100-120 satır hedef)
+Sahip: İbrahim Gündoğmuş
 Çapraz İnceleme: Harun Avcı
 Girdi: artifacts/projection_pmi.pkl
 Çıktı: artifacts/node_metrics.csv, artifacts/louvain_clusters.json, artifacts/core_subgraph.graphml
@@ -13,9 +13,13 @@ import pickle
 from collections import defaultdict
 from pathlib import Path
 
-import community as community_louvain  # python-louvain
 import networkx as nx
 import pandas as pd
+
+try:
+    import community as community_louvain  # python-louvain
+except ImportError:
+    community_louvain = None
 
 from src.config import (
     ARTIFACTS_DIR,
@@ -31,6 +35,9 @@ from src.contracts import (
     ATTR_IS_STAPLE,
     ATTR_WEIGHT,
     NODE_METRICS_COLUMNS,
+    validate_core_subgraph_graphml,
+    validate_louvain_clusters,
+    validate_node_metrics_csv,
 )
 
 
@@ -39,12 +46,20 @@ def compute_node_metrics(g_proj: nx.Graph, communities: dict[str, int] | None = 
     degree = dict(g_proj.degree())
     weighted_degree = dict(g_proj.degree(weight=ATTR_WEIGHT))
 
+    # NetworkX betweenness_centrality 'weight' parametresini mesafe (maliyet) olarak yorumlar.
+    # Yüksek PPMI güçlü yakınlık gösterdiği için ters ağırlık (distance = 1 / PPMI) kullanılır.
+    g_dist = nx.Graph()
+    g_dist.add_nodes_from(g_proj.nodes())
+    for u, v, attrs in g_proj.edges(data=True):
+        w = float(attrs.get(ATTR_WEIGHT, 1.0))
+        g_dist.add_edge(u, v, distance=1.0 / max(w, 1e-6))
+
     n_nodes = g_proj.number_of_nodes()
     k_sample = min(400, n_nodes) if n_nodes > 500 else None
     betweenness = nx.betweenness_centrality(
-        g_proj,
+        g_dist,
         k=k_sample,
-        weight=ATTR_WEIGHT,
+        weight="distance",
         normalized=True,
         seed=DEFAULT_RANDOM_STATE,
     )
@@ -78,12 +93,20 @@ def compute_global_metrics(g_proj: nx.Graph, communities: dict[str, int] | None 
         largest_cc = max(nx.connected_components(g_proj), key=len)
         g_lcc = g_proj.subgraph(largest_cc)
 
-    modularity = (
-        float(community_louvain.modularity(communities, g_proj, weight=ATTR_WEIGHT))
-        if communities
-        else 0.0
-    )
-    num_communities = len(set(communities.values())) if communities else 1
+    if communities:
+        if community_louvain is not None:
+            modularity = float(community_louvain.modularity(communities, g_proj, weight=ATTR_WEIGHT))
+        else:
+            grouped: dict[int, set[str]] = defaultdict(set)
+            for node, cid in communities.items():
+                grouped[cid].add(node)
+            modularity = float(
+                nx.algorithms.community.modularity(g_proj, list(grouped.values()), weight=ATTR_WEIGHT)
+            )
+        num_communities = len(set(communities.values()))
+    else:
+        modularity = 0.0
+        num_communities = 1
 
     return {
         "num_nodes": int(g_proj.number_of_nodes()),
@@ -98,10 +121,20 @@ def compute_global_metrics(g_proj: nx.Graph, communities: dict[str, int] | None 
 
 def detect_louvain_communities(g_proj: nx.Graph) -> dict[str, int]:
     """Projeksiyon grafı üzerinde Louvain topluluk tespitini çalıştırır."""
-    raw_partition = community_louvain.best_partition(
-        g_proj, weight=ATTR_WEIGHT, random_state=DEFAULT_RANDOM_STATE
+    if community_louvain is not None:
+        raw_partition = community_louvain.best_partition(
+            g_proj, weight=ATTR_WEIGHT, random_state=DEFAULT_RANDOM_STATE
+        )
+        return {str(node): int(cid) for node, cid in raw_partition.items()}
+
+    comm_sets = nx.algorithms.community.louvain_communities(
+        g_proj, weight=ATTR_WEIGHT, seed=DEFAULT_RANDOM_STATE
     )
-    return {str(node): int(cid) for node, cid in raw_partition.items()}
+    return {
+        str(node): int(cid)
+        for cid, members in enumerate(comm_sets)
+        for node in members
+    }
 
 
 def export_core_subgraph(
@@ -133,7 +166,7 @@ def export_core_subgraph(
 
 
 def main() -> None:
-    """Tüm SNA metriklerini ve topluluk çıktılarını üretir."""
+    """Tüm SNA metriklerini ve topluluk çıktılarını üretir ve kontratlarla doğrular."""
     ARTIFACTS_DIR.mkdir(parents=True, exist_ok=True)
     with PROJECTION_PMI_PATH.open("rb") as fh:
         g_proj: nx.Graph = pickle.load(fh)
@@ -153,19 +186,24 @@ def main() -> None:
         for cid, members in sorted(comm_members.items())
     }
 
+    louvain_payload = {
+        "node_to_community": communities,
+        "community_top_ingredients": community_top_ingredients,
+        "global_metrics": global_metrics,
+    }
     with LOUVAIN_CLUSTERS_PATH.open("w", encoding="utf-8") as fh:
-        json.dump(
-            {
-                "node_to_community": communities,
-                "community_top_ingredients": community_top_ingredients,
-                "global_metrics": global_metrics,
-            },
-            fh,
-            ensure_ascii=False,
-            indent=2,
-        )
+        json.dump(louvain_payload, fh, ensure_ascii=False, indent=2)
 
     export_core_subgraph(g_proj, communities, CORE_SUBGRAPH_PATH, df_metrics=df_metrics)
+
+    for label, errors in (
+        ("node_metrics.csv", validate_node_metrics_csv(NODE_METRICS_PATH)),
+        ("louvain_clusters.json", validate_louvain_clusters(louvain_payload)),
+        ("core_subgraph.graphml", validate_core_subgraph_graphml(CORE_SUBGRAPH_PATH)),
+    ):
+        if errors:
+            raise ValueError(f"{label} kontrat doğrulamasından geçemedi: {errors[:5]}")
+
     print(f"SNA metrikleri tamamlandı: {global_metrics}")
 
 
