@@ -4,30 +4,120 @@ from __future__ import annotations
 
 Sahip: Beyzanur Tiril (Faz 4 — Kalite Kontrol & Kenar Durum Testleri)
 Çapraz İnceleme: Abdurrahman Güzel
+
+Testler Streamlit'in AppTest aracıyla app.py'yi tarayıcı açmadan çalıştırır:
+kutulara yazar, butonlara basar ve ekranda çıkan sonucu kontrol eder.
 """
 
+import json
+
 import pytest
+from streamlit.testing.v1 import AppTest
+
+from src.config import (
+    BIPARTITE_GRAPH_PATH,
+    CLEAN_TEST_PATH,
+    NODE2VEC_KV_PATH,
+    PROJECT_ROOT,
+    PROJECTION_PMI_PATH,
+    RECIPE_SETS_PATH,
+)
+from src.contracts import CUISINE_SET
+from src.engine import build_recipe_blueprint
+
+REQUIRED_FILES = (BIPARTITE_GRAPH_PATH, PROJECTION_PMI_PATH, RECIPE_SETS_PATH, NODE2VEC_KV_PATH)
+
+needs_models = pytest.mark.skipif(
+    not all(path.exists() for path in REQUIRED_FILES),
+    reason="Önce çalıştır: python -m src.build_graphs ve python -m src.train_and_eval",
+)
 
 
-@pytest.mark.skip(reason="Faz 4: Modül implementasyonları tamamlandığında aktif edilecek")
-def test_invalid_and_empty_ingredient_input() -> None:
+def _open_app() -> AppTest:
+    app = AppTest.from_file(str(PROJECT_ROOT / "app.py"), default_timeout=120).run()
+    _assert_no_crash(app)
+    return app
+
+
+def _assert_no_crash(app: AppTest) -> None:
+    """Ne yakalanmamış istisna ne de kırmızı hata kutusu olmalı."""
+    assert not app.exception
+    assert not app.error
+
+
+def _submit(app: AppTest, button: str, **inputs: str) -> AppTest:
+    """Etiketine göre kutuları doldurur, butona basar ve uygulamanın çökmediğini doğrular."""
+    for label, value in inputs.items():
+        box = next(item for item in app.text_input if item.label == label.replace("_", " "))
+        box.set_value(value)
+    next(item for item in app.button if item.label == button).click()
+    app.run()
+    _assert_no_crash(app)
+    return app
+
+
+@needs_models
+@pytest.mark.parametrize("text", ["", " , ,", ", bilinmeyen_urun_123"])
+def test_invalid_and_empty_ingredient_input(text: str) -> None:
     """Eksik veya geçersiz malzeme girişlerinde sistemin çökmeden anlamlı yanıt
     döndürdüğünü doğrular.
     """
-    raise NotImplementedError("Beyzanur Tiril tarafından Faz 4'te implemente edilecek.")
+    app = _submit(_open_app(), "Find Recipes", Available_ingredients=text)
+    assert app.warning
+    assert not any("Recipe #" in item.value for item in app.subheader)
+
+    app = _submit(_open_app(), "Find Substitutes", Ingredient_to_replace=text)
+    assert app.warning
+
+    app = _submit(_open_app(), "Predict Cuisine", Recipe_ingredients=text)
+    assert app.warning
+    assert not app.success
 
 
-@pytest.mark.skip(reason="Faz 4: Modül implementasyonları tamamlandığında aktif edilecek")
+@needs_models
 def test_butter_substitute_avoids_flour_in_tomato_chicken_context() -> None:
     """tavuk + salça + domates bağlamında tereyağı ikamesinin all-purpose flour
     hatasına düşmediğini doğrular.
     """
-    raise NotImplementedError("Beyzanur Tiril tarafından Faz 4'te implemente edilecek.")
+    app = _submit(
+        _open_app(),
+        "Find Substitutes",
+        Ingredient_to_replace="butter",
+        Other_ingredients_in_your_recipe="chicken, tomato paste, tomato",
+    )
+    # Analitik sekmesinin de tabloları var; ikame tablosunu sütunundan buluyoruz.
+    table = next(item.value for item in app.dataframe if "context_pmi" in item.value.columns)
+    names = table["ingredient"].tolist()
+    assert names[0] == "olive oil"
+    assert "all-purpose flour" not in names
 
 
-@pytest.mark.skip(reason="Faz 4: Modül implementasyonları tamamlandığında aktif edilecek")
+@needs_models
 def test_end_to_end_recommendation_and_profile_flow() -> None:
     """Öneri, profil tahmini ve tarif iskeleti akışlarının kontrat şemasına uygun
     uçtan uca çalıştığını doğrular.
     """
-    raise NotImplementedError("Beyzanur Tiril tarafından Faz 4'te implemente edilecek.")
+    recipe = json.loads(CLEAN_TEST_PATH.read_text(encoding="utf-8"))[0]
+    text = ", ".join(recipe["ingredients"])
+
+    app = _submit(_open_app(), "Find Recipes", Available_ingredients=text)
+    assert sum("Recipe #" in item.value for item in app.subheader) == 5
+
+    app = _submit(_open_app(), "Predict Cuisine", Recipe_ingredients=text)
+    assert app.success[0].value.startswith("Predicted cuisine:")
+
+    # Tarif iskeletinin ayrı bir ekranı yok (yalnızca AI Şef kullanır); doğrudan çağrılır.
+    blueprint = build_recipe_blueprint(recipe["ingredients"])
+    assert blueprint["target_cuisine"] in CUISINE_SET
+    assert blueprint["suggested_additions"]
+
+
+def test_analytics_tab_shows_network_summary() -> None:
+    """Ağ Özeti & Topluluklar sekmesinin ağ metriklerini ve toplulukları gösterdiğini doğrular."""
+    app = _open_app()
+    metrics = {item.label: item.value for item in app.metric}
+    assert metrics["Ingredients"] == "2,676"
+    assert metrics["Communities"] == "6"
+
+    app.selectbox(key="analytics_community").select("4").run()
+    _assert_no_crash(app)
