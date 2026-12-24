@@ -17,11 +17,13 @@ from streamlit.testing.v1 import AppTest
 from src.config import (
     BIPARTITE_GRAPH_PATH,
     CLEAN_TEST_PATH,
+    LOUVAIN_CLUSTERS_PATH,
     NODE2VEC_KV_PATH,
     PROJECT_ROOT,
     PROJECTION_PMI_PATH,
     RECIPE_SETS_PATH,
 )
+from src.agent_tools import dispatch_tool_call
 from src.contracts import CUISINE_SET
 from src.engine import build_recipe_blueprint
 
@@ -93,6 +95,24 @@ def test_butter_substitute_avoids_flour_in_tomato_chicken_context() -> None:
 
 
 @needs_models
+def test_context_free_butter_substitute_bug_006() -> None:
+    """BUG-006 regresyon: bağlam verilmediğinde tereyağı ikamesi black pepper
+    veya all-purpose flour yerine gerçek yağ ikamelerini öne çıkarmalıdır.
+    """
+    app = _submit(
+        _open_app(),
+        "Find Substitutes",
+        Ingredient_to_replace="butter",
+        Other_ingredients_in_your_recipe="",
+    )
+    table = next(item.value for item in app.dataframe if "context_pmi" in item.value.columns)
+    names = table["ingredient"].tolist()
+    assert names[0] in {"vegetable oil", "olive oil"}
+    assert "black pepper" not in names
+    assert "all-purpose flour" not in names
+
+
+@needs_models
 def test_end_to_end_recommendation_and_profile_flow() -> None:
     """Öneri, profil tahmini ve tarif iskeleti akışlarının kontrat şemasına uygun
     uçtan uca çalıştığını doğrular.
@@ -114,10 +134,44 @@ def test_end_to_end_recommendation_and_profile_flow() -> None:
 
 def test_analytics_tab_shows_network_summary() -> None:
     """Ağ Özeti & Topluluklar sekmesinin ağ metriklerini ve toplulukları gösterdiğini doğrular."""
+    clusters = json.loads(LOUVAIN_CLUSTERS_PATH.read_text(encoding="utf-8"))
+    gm = clusters["global_metrics"]
+
     app = _open_app()
     metrics = {item.label: item.value for item in app.metric}
-    assert metrics["Ingredients"] == "2,676"
-    assert metrics["Communities"] == "6"
+    assert metrics["Ingredients"] == f"{gm['num_nodes']:,}"
+    assert metrics["Communities"] == str(gm["num_communities"])
 
-    app.selectbox(key="analytics_community").select("4").run()
+    first_cid = next(iter(clusters["community_top_ingredients"]))
+    app.selectbox(key="analytics_community").select(first_cid).run()
     _assert_no_crash(app)
+
+
+@needs_models
+def test_no_duplicate_warning_and_test_dataset_selector_and_ai_chef_form() -> None:
+    """BUG-001, BUG-003, AI Şef form sekmesi ve agent_tools float top_k düzeltmelerini doğrular."""
+    # BUG-003: Bilinmeyen malzeme uyarısı tek kutu olmalı (çift uyarı yok)
+    app = _submit(_open_app(), "Find Recipes", Available_ingredients="garlic, bilinmeyen_urun_123")
+    assert len(app.warning) == 1
+
+    # BUG-001: test.json veri seti seçicisi ile mutfak tahmini
+    app2 = _open_app()
+    app2.radio(key="cuisine_input_mode").set_value("Select recipe from test dataset").run()
+    _assert_no_crash(app2)
+    next(item for item in app2.button if item.label == "Predict Cuisine").click()
+    app2.run()
+    _assert_no_crash(app2)
+    assert app2.success and app2.success[0].value.startswith("Predicted cuisine:")
+
+    # AI Şef sekmesi form ile (st.tabs dışına sızmadan) çalışmalı
+    app3 = _open_app()
+    app3.text_input(key="ai_chef_prompt").set_value("Suggest a recipe with garlic and tomato")
+    next(item for item in app3.button if item.label == "Send").click()
+    app3.run()
+    _assert_no_crash(app3)
+    assert len(app3.chat_message) >= 2
+
+    # agent_tools: Gemini Protobuf float top_k (3.0) hatasız int'e çevrilmeli
+    res = dispatch_tool_call("recommend_recipes", {"ingredients": ["garlic", "tomato"], "top_k": 3.0})
+    assert "error" not in res
+    assert len(res["recommendations"]) == 3

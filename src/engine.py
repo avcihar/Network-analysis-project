@@ -13,7 +13,7 @@ import json
 import math
 import pickle
 from collections import Counter, defaultdict
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 import numpy as np
@@ -59,6 +59,32 @@ _STAPLE_TELEPORT_SCALE: float = 0.35
 _CONTRASTIVE_EPS: float = 0.03
 _PENALTY_GAMMA_PPMI: float = 1.8
 _PENALTY_GAMMA_EXCESS: float = 4.0
+_CF_MAX_SAMPLE: int = 600
+_CF_K_TWINS: int = 6
+_CF_MIN_SIM: float = 0.35
+_CF_EPS: float = 0.008
+_CF_CTX_PRIOR_WEIGHT: float = 4.0
+
+
+@dataclass
+class _CuisineRecipeBlock:
+    """Tek bir mutfağa ait IDF-ağırlıklı seyrek tarif-malzeme bloğu."""
+
+    rids: list[int]
+    ing_sets: list[set[str]]
+    m_csr: sparse.csr_matrix
+    m_csc: sparse.csc_matrix
+    m_norm_t: sparse.csc_matrix
+    sq_norms: np.ndarray
+
+
+@dataclass
+class _CounterfactualIndex:
+    """Bağlamsız/bağlamlı ikame için mutfak-içi karşı-olgusal ikiz (counterfactual twin) indeksi."""
+
+    ing_to_col: dict[str, int]
+    cuisine_blocks: dict[str, _CuisineRecipeBlock]
+    ing_cui_norm: np.ndarray
 
 
 @dataclass
@@ -76,6 +102,8 @@ class _GraphEngineState:
     ppmi_adj: dict[str, dict[str, float]]
     ppmi_norms: dict[str, float]
     n_recipes: int
+    cf_index: _CounterfactualIndex | None = None
+    twin_cache: dict[str, dict[str, float]] = field(default_factory=dict)
 
 
 _ENGINE_CACHE: _GraphEngineState | None = None
@@ -246,6 +274,208 @@ def _structural_ppmi_cosine(
     return dot / (t_norm * c_norm)
 
 
+def _get_counterfactual_index(state: _GraphEngineState) -> _CounterfactualIndex:
+    """Mutfak-içi karşı-olgusal ikiz tarif eşleşmesi için seyrek IDF bloklarını tembel (lazy) kurar."""
+    if state.cf_index is not None:
+        return state.cf_index
+
+    ing_list = sorted(state.idf_weights.keys())
+    ing_to_col = {ing: j for j, ing in enumerate(ing_list)}
+    n_ing = len(ing_list)
+
+    by_cuisine: dict[str, list[int]] = defaultdict(list)
+    for rid in sorted(state.recipe_sets.keys()):
+        by_cuisine[state.recipe_sets[rid]["cuisine"]].append(rid)
+
+    cuisines_sorted = sorted(by_cuisine.keys())
+    cui_to_idx = {c: i for i, c in enumerate(cuisines_sorted)}
+    ing_cui_counts = np.zeros((n_ing, max(1, len(cuisines_sorted))), dtype=np.float32)
+
+    cuisine_blocks: dict[str, _CuisineRecipeBlock] = {}
+    for cui, rids in by_cuisine.items():
+        ci = cui_to_idx[cui]
+        rows: list[int] = []
+        cols: list[int] = []
+        vals: list[float] = []
+        ing_sets: list[set[str]] = []
+        for i, rid in enumerate(rids):
+            ings = state.recipe_sets[rid]["ingredients"]
+            ing_sets.append(ings)
+            for ing in ings:
+                j = ing_to_col.get(ing)
+                if j is not None:
+                    rows.append(i)
+                    cols.append(j)
+                    vals.append(state.idf_weights[ing])
+                    ing_cui_counts[j, ci] += 1.0
+
+        m_csr = sparse.csr_matrix(
+            (np.asarray(vals, dtype=np.float32), (rows, cols)),
+            shape=(len(rids), n_ing),
+        )
+        sq_norms = np.asarray(m_csr.power(2).sum(axis=1)).ravel().astype(np.float32)
+        norms = np.sqrt(np.maximum(sq_norms, 1e-12)).astype(np.float32)
+        m_norm = sparse.diags(1.0 / norms) @ m_csr
+        cuisine_blocks[cui] = _CuisineRecipeBlock(
+            rids=rids,
+            ing_sets=ing_sets,
+            m_csr=m_csr,
+            m_csc=m_csr.tocsc(),
+            m_norm_t=m_norm.T.tocsc(),
+            sq_norms=sq_norms,
+        )
+
+    cui_norms = np.linalg.norm(ing_cui_counts, axis=1, keepdims=True)
+    ing_cui_norm = ing_cui_counts / np.maximum(cui_norms, 1e-9)
+    state.cf_index = _CounterfactualIndex(
+        ing_to_col=ing_to_col,
+        cuisine_blocks=cuisine_blocks,
+        ing_cui_norm=ing_cui_norm,
+    )
+    return state.cf_index
+
+
+def _compute_counterfactual_twin_scores(
+    state: _GraphEngineState,
+    target: str,
+) -> dict[str, float]:
+    """Bipartite graf üzerinde mutfak-içi karşı-olgusal ikiz (counterfactual twin)
+    eşleşmesiyle hedef malzemenin paradigmatik ikame skorlarını hesaplar (BUG-006).
+
+    Her hedef tarif r1 (t içeren) için aynı mutfaktan t içermeyen en yakın ikiz tarifler r2
+    (r1 \\ {t} IDF-kosinüs + Jaccard ağırlığı) eşlenir. Boyut-düzeltmeli net artış
+    (p_cf vs p_orig_adj) + simetrik minimal-değişim yoğunluğu, G_proj yapısal benzerliği ve
+    makro mutfak profili uyumu ile birleştirilir.
+    """
+    cached = state.twin_cache.get(target)
+    if cached is not None:
+        return cached
+
+    cf_idx = _get_counterfactual_index(state)
+    t_col = cf_idx.ing_to_col.get(target)
+    if t_col is None:
+        state.twin_cache[target] = {}
+        return {}
+
+    t_idf = float(state.idf_weights.get(target, 1.0))
+    t_idf_sq = t_idf * t_idf
+    df_t = len(state.ing_to_recipes.get(target, ()))
+
+    cui_t_rows: dict[str, np.ndarray] = {}
+    total_t = 0
+    for cui, blk in cf_idx.cuisine_blocks.items():
+        mc = blk.m_csc
+        t_rows = mc.indices[mc.indptr[t_col] : mc.indptr[t_col + 1]]
+        if len(t_rows) > 0 and len(t_rows) < len(blk.rids):
+            cui_t_rows[cui] = t_rows
+            total_t += len(t_rows)
+
+    c_orig: dict[str, float] = defaultdict(float)
+    c_cf: dict[str, float] = defaultdict(float)
+    c_net_swap: dict[str, float] = defaultdict(float)
+    c_pair_hits: dict[str, int] = defaultdict(int)
+    total_w = 0.0
+    total_orig_size = 0.0
+    total_cf_size = 0.0
+
+    for cui, t_rows in cui_t_rows.items():
+        blk = cf_idx.cuisine_blocks[cui]
+        n_c = len(blk.rids)
+        quota = max(1, int(round(_CF_MAX_SAMPLE * (len(t_rows) / max(1, total_t)))))
+        if len(t_rows) > quota:
+            idx = np.linspace(0, len(t_rows) - 1, quota, dtype=np.int64)
+            s_rows = t_rows[idx]
+        else:
+            s_rows = t_rows
+
+        t_mask = np.zeros(n_c, dtype=bool)
+        t_mask[t_rows] = True
+        k_eff = min(_CF_K_TWINS, int((~t_mask).sum()))
+        if k_eff <= 0:
+            continue
+
+        # Hedef içermeyen tariflerin t_col sütunu zaten 0 olduğundan A @ m_norm_t
+        # doğrudan (r1 \ {t}) ile r2 arasındaki tam iç çarpımı verir.
+        rem_norms = np.sqrt(np.maximum(blk.sq_norms[s_rows] - t_idf_sq, 1e-12)).astype(np.float32)
+        s_mat = (blk.m_csr[s_rows] @ blk.m_norm_t).toarray()
+        s_mat /= rem_norms[:, None]
+        s_mat[:, t_mask] = -1.0
+
+        ing_sets = blk.ing_sets
+        for i_local, r1_idx in enumerate(s_rows):
+            sims = s_mat[i_local]
+            top_idx = (
+                np.argpartition(sims, -k_eff)[-k_eff:]
+                if k_eff < len(sims)
+                else np.arange(len(sims))
+            )
+            r1_ings = ing_sets[int(r1_idx)]
+            r1_minus_t = r1_ings - {target}
+            if not r1_minus_t:
+                continue
+            for r2_idx in top_idx:
+                s_val = float(sims[int(r2_idx)])
+                if s_val < _CF_MIN_SIM:
+                    continue
+                r2_ings = ing_sets[int(r2_idx)]
+                diff_add = r2_ings - r1_ings
+                if not diff_add:
+                    continue
+                diff_rem = r1_minus_t - r2_ings
+                jacc = len(r1_minus_t & r2_ings) / max(1, len(r1_minus_t | r2_ings))
+                w = (s_val ** 2.5) * (jacc ** 1.5)
+                total_w += w
+                total_orig_size += w * len(r1_minus_t)
+                total_cf_size += w * len(r2_ings)
+                for ing in r1_minus_t:
+                    c_orig[ing] += w
+                for ing in r2_ings:
+                    c_cf[ing] += w
+                add_w = w / len(diff_add)
+                for ing in diff_add:
+                    c_net_swap[ing] += add_w
+                    c_pair_hits[ing] += 1
+                if diff_rem:
+                    rem_w = w / len(diff_rem)
+                    for ing in diff_rem:
+                        c_net_swap[ing] -= rem_w
+
+    if total_w <= 0.0:
+        state.twin_cache[target] = {}
+        return {}
+
+    size_ratio = total_cf_size / max(1e-9, total_orig_size)
+    min_hits = 3 if df_t >= 50 else 1
+    t_cui_vec = cf_idx.ing_cui_norm[t_col]
+
+    scores: dict[str, float] = {}
+    for cand, cf_mass in c_cf.items():
+        if cand == target or cand not in state.ppmi_adj or c_pair_hits[cand] < min_hits:
+            continue
+        pc = cf_mass / total_w
+        po_adj = (c_orig.get(cand, 0.0) / total_w) * size_ratio
+        if pc <= po_adj:
+            continue
+
+        log_ratio = math.log2((pc + _CF_EPS) / (po_adj + _CF_EPS))
+        rel_lift = (pc - po_adj) * (log_ratio ** 2)
+        net_swap = max(0.0, c_net_swap.get(cand, 0.0) / total_w)
+        struct_sim = _structural_ppmi_cosine(state, target, cand)
+        cand_col = cf_idx.ing_to_col.get(cand)
+        cui_sim = (
+            float(np.dot(t_cui_vec, cf_idx.ing_cui_norm[cand_col]))
+            if cand_col is not None
+            else 0.0
+        )
+        role_align = (0.30 + 2.5 * struct_sim) * (0.30 + 0.70 * cui_sim)
+        val = (rel_lift + 0.5 * net_swap * (log_ratio ** 1.5)) * role_align
+        if val > 0.0:
+            scores[cand] = val
+
+    state.twin_cache[target] = scores
+    return scores
+
+
 def recommend_recipes(
     ingredients: list[str],
     top_k: int = 10,
@@ -325,7 +555,7 @@ def recommend_recipes(
             {
                 "recipe_id": rid,
                 "cuisine": entry["cuisine"],
-                "score": round(float(norm_scores[pos]), 6),
+                "score": round(float(norm_scores[pos]), 8),
                 "matched_ingredients": matched,
                 "missing_ingredients": missing,
                 "coverage_ratio": round(coverage, 4),
@@ -380,7 +610,10 @@ def find_contextual_substitutes(
     if unknown:
         warnings.append(f"Grafta bulunmayan bağlam malzemeleri yok sayıldı: {', '.join(unknown)}")
     if not known_ctx:
-        warnings.append("Bağlam malzemesi verilmedi; genel yapısal benzerlik ve ikame cezası kullanıldı.")
+        warnings.append(
+            "Bağlam malzemesi verilmedi; mutfak-içi karşı-olgusal ikiz tarif eşleşmesi "
+            "(counterfactual twin) ve yapısal benzerlik kullanıldı."
+        )
 
     target_recipes = state.ing_to_recipes.get(cleaned_target, set())
     df_target = len(target_recipes)
@@ -443,21 +676,25 @@ def find_contextual_substitutes(
                         c_out[ing] += matched_w
 
     use_contrastive = bool(known_ctx and w_in_total > 0.0 and w_out_total > 0.0 and c_out)
+    twin_scores = _compute_counterfactual_twin_scores(state, cleaned_target)
+    max_twin = max(twin_scores.values(), default=0.0)
+    use_cf_twins = bool(not use_contrastive and max_twin > 0.0)
+
     min_cand_df = min(20, max(1, int(state.n_recipes * 0.0005)))
+    raw_pool = c_out if use_contrastive else (twin_scores if use_cf_twins else state.ppmi_adj)
     candidate_pool = [
         cand
-        for cand in (c_out if use_contrastive else state.ppmi_adj)
+        for cand in raw_pool
         if cand not in exclude
         and cand in state.ppmi_adj
         and len(state.ing_to_recipes.get(cand, ())) >= min_cand_df
     ]
 
-    scored: list[SubstituteCandidate] = []
-    for cand in candidate_pool:
+    def _score_candidate(cand: str, mode: str) -> SubstituteCandidate | None:
         cand_recipes = state.ing_to_recipes.get(cand, set())
         df_cand = len(cand_recipes)
         if df_cand == 0 or df_target == 0:
-            continue
+            return None
 
         struct_sim = _structural_ppmi_cosine(state, cleaned_target, cand)
 
@@ -480,7 +717,7 @@ def find_contextual_substitutes(
             if direct_co > 0
             else -3.0
         )
-        exclusivity_bonus = 1.0 + 0.35 * min(2.5, max(0.0, -global_pmi))
+        exclusivity_bonus = 1.0 + 0.30 * min(2.5, max(0.0, -global_pmi))
 
         context_pmi = (
             sum(
@@ -492,13 +729,18 @@ def find_contextual_substitutes(
             else 0.0
         )
 
-        if use_contrastive:
+        if mode == "contrastive":
             p_out = c_out[cand] / w_out_total
             p_in = c_in.get(cand, 0.0) / w_in_total
             if p_out <= p_in:
-                continue
+                return None
             replace_signal = (p_out - p_in) * math.log2(
                 (p_out + _CONTRASTIVE_EPS) / (p_in + _CONTRASTIVE_EPS)
+            )
+            twin_prior = (
+                1.0 + _CF_CTX_PRIOR_WEIGHT * math.sqrt(twin_scores.get(cand, 0.0) / max_twin)
+                if max_twin > 0.0
+                else 1.0
             )
             score = (
                 replace_signal
@@ -506,7 +748,10 @@ def find_contextual_substitutes(
                 * (1.0 + math.tanh(context_pmi))
                 * (1.0 + 2.5 * struct_sim)
                 * penalty_factor
+                * twin_prior
             )
+        elif mode == "counterfactual_twin":
+            score = twin_scores[cand] * exclusivity_bonus * penalty_factor
         else:
             freq_conf = df_cand / (df_cand + min(30.0, max(1.0, state.n_recipes * 0.001)))
             score = (
@@ -518,20 +763,50 @@ def find_contextual_substitutes(
             )
 
         if score <= 0.0:
-            continue
+            return None
 
-        scored.append(
-            {
-                "ingredient": cand,
-                "score": round(float(score), 6),
-                "context_pmi": round(float(context_pmi), 4),
-                "cooccurrence_penalty": round(float(cooccurrence_penalty), 4),
-                "structural_similarity": round(float(struct_sim), 4),
-                "is_staple": bool(state.is_staple.get(cand, False)),
-            }
-        )
+        return {
+            "ingredient": cand,
+            "score": round(float(score), 6),
+            "context_pmi": round(float(context_pmi), 4),
+            "cooccurrence_penalty": round(float(cooccurrence_penalty), 4),
+            "structural_similarity": round(float(struct_sim), 4),
+            "is_staple": bool(state.is_staple.get(cand, False)),
+        }
+
+    primary_mode = (
+        "contrastive"
+        if use_contrastive
+        else ("counterfactual_twin" if use_cf_twins else "structural_fallback")
+    )
+    scored: list[SubstituteCandidate] = []
+    for cand in candidate_pool:
+        item = _score_candidate(cand, primary_mode)
+        if item is not None:
+            scored.append(item)
 
     scored.sort(key=lambda item: (-item["score"], item["ingredient"]))
+
+    # Nadir malzemelerde karşı-olgusal ikiz havuzu top_k'dan az aday ürettiyse
+    # yapısal yedek havuzdan ikizlerin altına ölçekleyerek tamamla.
+    if use_cf_twins and len(scored) < top_k:
+        already = exclude | {item["ingredient"] for item in scored}
+        fallback_items: list[SubstituteCandidate] = []
+        for cand in state.ppmi_adj:
+            if cand in already or len(state.ing_to_recipes.get(cand, ())) < min_cand_df:
+                continue
+            item = _score_candidate(cand, "structural_fallback")
+            if item is not None:
+                fallback_items.append(item)
+        if fallback_items:
+            fallback_items.sort(key=lambda item: (-item["score"], item["ingredient"]))
+            floor_cap = (scored[-1]["score"] * 0.5) if scored else 1.0
+            fb_max = fallback_items[0]["score"] or 1.0
+            scale = min(1.0, floor_cap / fb_max) if scored else 1.0
+            for item in fallback_items[: top_k - len(scored)]:
+                item["score"] = round(float(item["score"] * scale), 6)
+                scored.append(item)
+
     return {
         "target_ingredient": cleaned_target,
         "context_ingredients": known_ctx,

@@ -5,26 +5,26 @@
     "raw_test_recipes": 9944,
     "clean_test_recipes": 9944,
     "raw_unique_ingredients": 6714,
-    "canonical_unique_ingredients": 4739
+    "canonical_unique_ingredients": 4738
   },
   "masked_ingredient_holdout": {
     "precision_at_k": {
-      "5": 0.134,
-      "10": 0.0876
+      "5": 0.1178,
+      "10": 0.0782
     },
     "recall_at_k": {
-      "5": 0.348333,
-      "10": 0.455
+      "5": 0.3095,
+      "10": 0.4105
     }
   },
   "link_prediction": {
-    "roc_auc": 0.9528,
+    "roc_auc": 0.955449,
     "method": "adamic_adar",
     "num_test_edges": 3000
   },
   "cuisine_prediction": {
-    "accuracy": 0.751048,
-    "macro_f1": 0.673287,
-    "split": "85/15 stratified"
+    "accuracy": 0.61492,
+    "macro_f1": 0.509406,
+    "split": "85/15 stratified (3-signal PPR+Louvain+Node2Vec)"
   }
 }

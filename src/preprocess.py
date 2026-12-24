@@ -210,6 +210,7 @@ _SYNONYM_MAP: dict[str, str] = {
     "flour": "all-purpose flour",
     "tumeric": "turmeric",
     "yoghurt": "yogurt",
+    "mayonaise": "mayonnaise",
     "catsup": "ketchup",
     "bicarbonate soda": "baking soda",
     "sodium bicarbonate": "baking soda",

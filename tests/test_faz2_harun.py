@@ -132,10 +132,36 @@ class TestHarunFaz2Integration(unittest.TestCase):
         self.assertEqual(bad["substitutes"], [])
         self.assertTrue(bad["warnings"])
 
+        # BUG-006 regresyon: Bağlamsız butter ikamesi black pepper/flour yerine gerçek yağlar önermeli
         no_ctx = find_contextual_substitutes("butter", [], top_k=5)
-        self.assertEqual(len(no_ctx["substitutes"]), 5)
-        self.assertNotIn("all-purpose flour", [c["ingredient"] for c in no_ctx["substitutes"]])
+        names = [c["ingredient"] for c in no_ctx["substitutes"]]
+        self.assertEqual(len(names), 5)
+        self.assertIn(names[0], {"vegetable oil", "olive oil"})
+        self.assertIn("olive oil", names[:3])
+        self.assertNotIn("black pepper", names)
+        self.assertNotIn("all-purpose flour", names)
         self.assertTrue(no_ctx["warnings"])
+
+        # Karşı-olgusal ikiz (counterfactual twin) kalitesi: çeşitli bağlamsız malzemeler
+        checks = {
+            "olive oil": {"vegetable oil", "canola oil", "butter", "oil"},
+            "milk": {"buttermilk", "half and half", "cream"},
+            "sugar": {"brown sugar", "honey"},
+            "all-purpose flour": {"bread flour", "self rising flour", "cake flour"},
+            "chicken": {"ground beef", "pork", "shrimp", "beef", "turkey"},
+            "garlic": {"garlic powder", "garlic paste"},
+            "parmesan cheese": {"pecorino cheese", "romano cheese", "cheddar cheese"},
+            "soy sauce": {"tamari soy sauce", "fish sauce"},
+        }
+        for target, expected_top1 in checks.items():
+            sub_res = find_contextual_substitutes(target, [], top_k=5)
+            sub_names = [c["ingredient"] for c in sub_res["substitutes"]]
+            self.assertTrue(sub_names, f"{target} için bağlamsız ikame boş döndü")
+            self.assertIn(
+                sub_names[0],
+                expected_top1,
+                f"{target} bağlamsız #1 ikame beklenmeyen çıktı: {sub_names}",
+            )
 
     @unittest.skipUnless(
         LOUVAIN_CLUSTERS_PATH.exists()

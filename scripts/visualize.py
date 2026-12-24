@@ -107,11 +107,11 @@ def plot_evaluation_metrics(eval_report_path: Path, output_path: Path) -> None:
     ax.invert_yaxis()
     ax.set_xlim(0, 1.08)
     ax.set_title("Offline evaluation results", loc="left", color=TEXT_COLOR)
-    # eval.py uygulamadaki motoru değil, ayrı temel yöntemleri ölçer (bkz. src/eval.py).
+    # Gerçek model değerlendirme protokolleri (src/eval.py).
     fig.text(
         0.01, -0.06,
-        "Baselines from src/eval.py: holdout = co-occurrence similarity, cuisine = Naive Bayes.\n"
-        "They do not measure the app's PPR or 3-signal models.",
+        "Evaluated on 85/15 stratified split (src/eval.py): Holdout = IDF-PPR,\n"
+        "Link Prediction = Adamic-Adar on G_proj, Cuisine = 3-signal (PPR + Louvain + Node2Vec).",
         color=MUTED_COLOR, fontsize=9,
     )
     _style_axis(ax, "x")
