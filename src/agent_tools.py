@@ -27,6 +27,23 @@ def get_gemini_tool_declarations() -> list[dict]:
     ingredients = {
         "type": "ARRAY",
         "items": {"type": "STRING"},
+        "description": (
+            "Canonical lowercase English ingredient names. Always translate any "
+            "non-English ingredients into standard English before calling this tool "
+            "(e.g., 'tavuk' -> 'chicken', 'yumurta' -> 'egg', 'yoğurt' -> 'yogurt', "
+            "'tereyağı' -> 'butter')."
+        ),
+    }
+
+    target_cuisine = {
+        "type": "STRING",
+        "description": (
+            "Optional lowercase English dataset cuisine name translated from the "
+            "user's language. Must be one of: brazilian, british, cajun_creole, "
+            "chinese, filipino, french, greek, indian, irish, italian, jamaican, "
+            "japanese, korean, mexican, moroccan, russian, southern_us, spanish, "
+            "thai, vietnamese."
+        ),
     }
 
     def declare(name, description, properties, required):
@@ -43,35 +60,51 @@ def get_gemini_tool_declarations() -> list[dict]:
     return [
         declare(
             "recommend_recipes",
-            "Recommend recipes using graph-based PageRank scores.",
+            "Recommend matching recipes using graph-based IDF Personalized PageRank. "
+            "All ingredient arguments must be translated to lowercase English.",
             {
                 "ingredients": ingredients,
-                "top_k": {"type": "INTEGER"},
+                "top_k": {
+                    "type": "INTEGER",
+                    "description": "Number of top recipes to return (integer, e.g., 5).",
+                },
             },
             ["ingredients"],
         ),
         declare(
             "find_contextual_substitutes",
-            "Find contextual ingredient substitutes.",
+            "Find context-aware or context-free ingredient substitutes from the graph. "
+            "Translate target_ingredient and context_ingredients to lowercase English first.",
             {
-                "target_ingredient": {"type": "STRING"},
+                "target_ingredient": {
+                    "type": "STRING",
+                    "description": (
+                        "Canonical lowercase English name of the ingredient to replace "
+                        "(always translate from the user's language to English first)."
+                    ),
+                },
                 "context_ingredients": ingredients,
-                "top_k": {"type": "INTEGER"},
+                "top_k": {
+                    "type": "INTEGER",
+                    "description": "Number of top substitutes to return (integer, e.g., 5).",
+                },
             },
             ["target_ingredient", "context_ingredients"],
         ),
         declare(
             "predict_recipe_profile",
-            "Predict the cuisine of a recipe from its ingredients.",
+            "Predict the closest world cuisines and flavor communities for a list of "
+            "English canonical ingredients.",
             {"ingredients": ingredients},
             ["ingredients"],
         ),
         declare(
             "build_recipe_blueprint",
-            "Build a graph-based recipe blueprint.",
+            "Build a graph-based recipe blueprint suggesting complementary additions and "
+            "reference recipes for a seed ingredient list and optional English target_cuisine.",
             {
                 "ingredients": ingredients,
-                "target_cuisine": {"type": "STRING"},
+                "target_cuisine": target_cuisine,
             },
             ["ingredients"],
         ),
@@ -147,15 +180,27 @@ def run_chef_agent_with_trace(
             )
         ],
         system_instruction=(
-            "You are an AI Chef for a Social Network Analysis project. "
-            "Use the available tools for recipe recommendations, "
-            "ingredient substitutions, cuisine predictions and recipe creation. "
-            "Base graph-related answers on actual tool results. "
-            "Never invent graph scores or recipe IDs. "
-            "Graph similarity does not guarantee culinary suitability. "
-            "Distinguish creative suggestions from graph-based results. "
-            "Explain unavailable features honestly. "
-            "Respond in the same language as the user's message (Turkish or English)."
+            "You are a multilingual AI Chef for the FlavorGraph Social Network Analysis project. "
+            "You understand questions in ANY language and MUST always respond fluently in the "
+            "exact same language the user used. "
+            "CRITICAL TRANSLATION RULE FOR TOOL CALLS: The underlying FlavorGraph database and "
+            "all four graph tools operate strictly on canonical lowercase ENGLISH ingredient "
+            "and cuisine names. Before calling ANY tool, you MUST translate every ingredient "
+            "and cuisine mentioned by the user from their language into standard lowercase "
+            "English culinary terms (e.g., 'tavuk' -> 'chicken', 'yumurta' -> 'egg', "
+            "'yoğurt' -> 'yogurt', 'tereyağı' -> 'butter', 'sarımsak' -> 'garlic', "
+            "'domates' -> 'tomato', 'zeytinyağı' -> 'olive oil', 'İtalyan' -> 'italian', "
+            "'huhn' -> 'chicken', 'poulet' -> 'chicken'). Never pass non-English ingredient "
+            "or cuisine strings to tool arguments. "
+            "If the user asks multiple culinary questions in one message (such as both finding "
+            "a substitute AND asking what to cook in a target cuisine), proactively call all "
+            "relevant tools (e.g., find_contextual_substitutes, recommend_recipes, "
+            "predict_recipe_profile, and/or build_recipe_blueprint) in the same turn. "
+            "Base all graph-related claims strictly on actual tool outputs. "
+            "Never invent graph scores, rankings, or recipe IDs. "
+            "Graph similarity does not guarantee culinary or allergen suitability. "
+            "Clearly distinguish creative cooking suggestions from deterministic graph results, "
+            "and report any tool warnings or limitations honestly."
         ),
     )
 
