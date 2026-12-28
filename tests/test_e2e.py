@@ -175,3 +175,21 @@ def test_no_duplicate_warning_and_test_dataset_selector_and_ai_chef_form() -> No
     res = dispatch_tool_call("recommend_recipes", {"ingredients": ["garlic", "tomato"], "top_k": 3.0})
     assert "error" not in res
     assert len(res["recommendations"]) == 3
+
+
+@needs_models
+def test_full_graph_explorer_payload_and_html() -> None:
+    """Tam ölçekli etkileşimli çizge gezgininin tüm 2.675 düğüm ve 56.941 kenarı ürettiğini doğrular."""
+    from src.ui.full_graph_explorer import build_full_graph_html, prepare_full_graph_payload
+
+    payload = prepare_full_graph_payload()
+    assert payload["stats"]["proj_nodes"] == 2675
+    assert payload["stats"]["proj_edges"] == 56941
+    assert payload["stats"]["bi_nodes"] == 44512
+    assert payload["stats"]["bi_edges"] == 423514
+    assert len(payload["nodes"]) == 2675
+    assert len(payload["edges"]) == 56941 * 3
+    assert len(payload["cuisines"]) == 20
+    html_doc = build_full_graph_html(payload)
+    assert "<canvas id=\"canvas\"></canvas>" in html_doc
+    assert "Otomatik Tur" in html_doc

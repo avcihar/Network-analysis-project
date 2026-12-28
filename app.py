@@ -13,6 +13,7 @@ from src.engine import (
     recommend_recipes,
 )
 from src.ui.analytics_tab import render_analytics_tab
+from src.ui.full_graph_explorer import render_full_graph_explorer_tab
 from src.ui.network_viz import (
     BRIDGE_COLOR,
     CUISINE_PALETTE,
@@ -612,6 +613,7 @@ def main() -> None:
 
     tabs = st.tabs([
         "Network Overview",
+        "Full Graph Explorer",
         "Recipe Recommendation",
         "Ingredient Substitution",
         "Cuisine Proximity",
@@ -623,18 +625,21 @@ def main() -> None:
         render_overview_tab()
 
     with tabs[1]:
-        render_recommendation_tab()
+        render_full_graph_explorer_tab()
 
     with tabs[2]:
-        render_substitute_tab()
+        render_recommendation_tab()
 
     with tabs[3]:
-        render_cuisine_proximity_tab()
+        render_substitute_tab()
 
     with tabs[4]:
-        render_ai_chef_tab()
+        render_cuisine_proximity_tab()
 
     with tabs[5]:
+        render_ai_chef_tab()
+
+    with tabs[6]:
         try:
             render_analytics_tab()
         except NotImplementedError:
