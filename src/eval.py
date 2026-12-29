@@ -2,7 +2,7 @@ from __future__ import annotations
 
 """Çevrimdışı Model Değerlendirme Paketi (Gerçek Uygulama Modelleri).
 
-Sahip: Abdurrahman Güzel (Faz 3 — Model Değerlendirme)
+Sahip: Abdurrahman Güzel (Model Değerlendirme)
 Çapraz İnceleme: Beyzanur Tiril
 Girdi: artifacts/clean_train.json, artifacts/clean_test.json, artifacts/projection_pmi.pkl
 Çıktı: artifacts/eval_report.json

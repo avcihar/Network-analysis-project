@@ -2,7 +2,7 @@ from __future__ import annotations
 
 """Merkezi dosya, kontrat sürümü ve matematiksel eşik sabitleri.
 
-Sahip: Harun Avcı (Faz 1 — Sistem Mimarisi & Kontratlar)
+Sahip: Harun Avcı (Sistem Mimarisi & Kontratlar)
 """
 
 from pathlib import Path
@@ -23,23 +23,23 @@ RAW_TEST_PATH: Path = DATA_RAW_DIR / "test.json"
 SAMPLE_TRAIN_PATH: Path = DATA_SAMPLE_DIR / "sample_train.json"
 SAMPLE_TEST_PATH: Path = DATA_SAMPLE_DIR / "sample_test.json"
 
-# Faz 1: Temizlenmiş veri kontratları (Abdurrahman Güzel)
+# Temizlenmiş veri kontratları
 CLEAN_TRAIN_PATH: Path = ARTIFACTS_DIR / "clean_train.json"
 CLEAN_TEST_PATH: Path = ARTIFACTS_DIR / "clean_test.json"
 
-# Faz 2: Graf kontratları (Harun Avcı)
+# Graf kontratları
 BIPARTITE_GRAPH_PATH: Path = ARTIFACTS_DIR / "bipartite.pkl"
 PROJECTION_PMI_PATH: Path = ARTIFACTS_DIR / "projection_pmi.pkl"
 RECIPE_SETS_PATH: Path = ARTIFACTS_DIR / "recipe_sets.pkl"
 
-# Faz 2: SNA metrikleri & graf öğrenme kontratları (İbrahim Gündoğmuş)
+# SNA metrikleri & graf öğrenme kontratları
 NODE_METRICS_PATH: Path = ARTIFACTS_DIR / "node_metrics.csv"
 LOUVAIN_CLUSTERS_PATH: Path = ARTIFACTS_DIR / "louvain_clusters.json"
 CORE_SUBGRAPH_PATH: Path = ARTIFACTS_DIR / "core_subgraph.graphml"
 NODE2VEC_KV_PATH: Path = ARTIFACTS_DIR / "node2vec.kv"
 CUISINE_CENTROIDS_PATH: Path = ARTIFACTS_DIR / "cuisine_centroids.json"
 
-# Faz 3: Değerlendirme raporu kontratı (Abdurrahman Güzel)
+# Değerlendirme raporu kontratı
 EVAL_REPORT_PATH: Path = ARTIFACTS_DIR / "eval_report.json"
 
 # Mimari ve graf oluşturma sabitleri

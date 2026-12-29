@@ -1,6 +1,6 @@
 # FlavorGraph — Yemek Tarifi ve Malzeme Ağı Analizi (BMI4150 SNA Projesi)
 
-5 kişilik proje ekibi tarafından yürütülen **FlavorGraph** projesi; [Kaggle / Yummly *What's Cooking?*](https://www.kaggle.com/competitions/whats-cooking) veri setindeki **39.774 etiketli eğitim** ve **9.944 etiketsiz test** tarifini çift katmanlı bir karmaşık ağ olarak modeller. NLP kanonikleştirme, iki parçalı (`G_bi`) ve PPMI ağırlıklı (`G_proj`) çizge inşası, Küçük Dünya (Small-World) doğrulaması, Louvain topluluk analizi, deterministik 64B Node2Vec gömme uzayı, derece-normalize IDF-PPR önerisi, üç katmanlı bağlamsal/bağlamsız ikame, sızıntısız 85/15 çevrimdışı değerlendirme, çok dilli Gemini Function Calling AI Şef ve 7 sekmeli etkileşimli Streamlit uygulamasından oluşur.
+**Grup 1 — Network Benders** (`Harun Avcı`, `İbrahim Gündoğmuş`, `Abdurrahman Güzel`, `Muhammad Hamza İqbal`, `Beyzanur Tiril`) tarafından geliştirilen **FlavorGraph** projesi; [Kaggle / Yummly *What's Cooking?*](https://www.kaggle.com/competitions/whats-cooking) veri setindeki **39.774 etiketli eğitim** ve **9.944 etiketsiz test** tarifini çift katmanlı bir karmaşık ağ olarak modeller. NLP kanonikleştirme, iki parçalı (`G_bi`) ve PPMI ağırlıklı (`G_proj`) çizge inşası, Küçük Dünya (Small-World) doğrulaması, Louvain topluluk analizi, deterministik 64B Node2Vec gömme uzayı, derece-normalize IDF-PPR önerisi, üç katmanlı bağlamsal/bağlamsız ikame, sızıntısız 85/15 çevrimdışı değerlendirme, çok dilli Gemini Function Calling AI Şef ve 7 sekmeli etkileşimli Streamlit uygulamasından oluşur.
 
 > **Kontrat Yaklaşımı:** Modüller birbirine kırılgan kod bağımlılıkları yerine `artifacts/` altındaki 11 doğrulanmış sözleşme çıktısı ve `src/engine.py` içindeki 4 deterministik JSON sorgu fonksiyonu üzerinden bağlanır. Şema ayrıntıları: [artifacts/SCHEMA.md](artifacts/SCHEMA.md).
 
@@ -61,7 +61,7 @@
 │   └── visualize.py                # Derece dağılımı, merkezilik ve değerlendirme PNG grafikleri
 ├── tests/
 │   ├── test_contracts.py           # 14 kontrat şeması ve artifact testi
-│   ├── test_faz2_harun.py          # 8 graf oluşturucu ve motor (PPR/ikame/profil/blueprint) testi
+│   ├── test_graph_and_engine.py    # 8 graf oluşturucu ve motor (PPR/ikame/profil/blueprint) testi
 │   └── test_e2e.py                 # 9 uçtan uca Streamlit AppTest, Full Graph ve kenar durum testi
 ├── data/
 │   ├── raw/                        # Ham Kaggle train.json (39.774) ve test.json (9.944)
@@ -75,14 +75,15 @@
 └── docs/
     ├── test_report.md              # Uçtan uca QA ve regresyon test raporu (31/31 PASS)
     └── report/
-        ├── FlavorGraph_Report.pdf            # 17 sayfalık akademik dönem projesi raporu
+        ├── FlavorGraph_Report.pdf            # 17 sayfalık akademik dönem projesi raporu (PDF)
+        ├── FlavorGraph_Report.docx           # 17 sayfalık düzenlenebilir dönem projesi raporu (Word)
         ├── FlavorGraph_Presentation.pdf      # 21 slaytlık final sunumu (PDF)
         └── FlavorGraph_Presentation.pptx     # 21 slaytlık düzenlenebilir PowerPoint
 ```
 
 ---
 
-## 5 Kişilik Ekip İş Bölümü ve Faz Durumu
+## Ekip İş Bölümü — Group 1: Network Benders
 
 | Ekip Üyesi | Ana Alan | Temel Dosyalar | Çapraz İnceleme |
 |---|---|---|---|
@@ -92,10 +93,10 @@
 | **4. Muhammad Hamza İqbal** | Arayüz Çekirdeği & Çok Dilli AI Agent Entegrasyonu | `src/agent_tools.py`, `app.py` | Beyzanur'un analitik sekmesi ve görselleri |
 | **5. Beyzanur Tiril** | Ağ Görselleştirme, Analitik Sekmesi & Uçtan Uca QA | `src/ui/*`, `scripts/visualize.py`, `tests/test_e2e.py`, `docs/test_report.md` | Abdurrahman'ın NLP temizliği ve test skorları |
 
-- **Faz 1 — Kontrat & NLP Ön İşleme (`TAMAMLANDI`):** 11 kontrat doğrulayıcısı ve `6.714 → 4.738` kanonik malzeme temizliği.
-- **Faz 2 — Çizgeler, SNA & Motor (`TAMAMLANDI`):** `G_bi`, `G_proj`, ters-PPMI arasındalık, Louvain (`Q = 0,4624`), 64B Node2Vec, IDF-PPR, 3 katmanlı ikame, 3 sinyalli profil ve tarif taslağı.
-- **Faz 3 — Sızıntısız Değerlendirme, Görselleştirme & Çok Dilli AI Chef (`TAMAMLANDI`):** 85/15 doğrulama (`eval_report.json`), Gephi haritaları, 7 sekmeli Streamlit uygulaması ve animasyonlu `Full Graph Explorer`.
-- **Faz 4 — Uçtan Uca QA, Rapor & Sunum (`TAMAMLANDI`):** `31 / 31` otomatik test, 17 sayfalık akademik rapor ve 21 slaytlık sunum (PDF/PPTX).
+- **Veri & Kontrat Doğrulama:** 11 kontrat doğrulayıcısı ve `6.714 → 4.738` kanonik malzeme temizliği.
+- **Çizge & Motor Katmanı:** `G_bi`, `G_proj`, ters-PPMI arasındalık, Louvain (`Q = 0,4624`), 64B Node2Vec, IDF-PPR, 3 katmanlı ikame, 3 sinyalli profil ve tarif taslağı.
+- **Değerlendirme, Görselleştirme & AI Chef:** Sızıntısız 85/15 doğrulama (`eval_report.json`), Gephi haritaları, 7 sekmeli Streamlit uygulaması ve animasyonlu `Full Graph Explorer`.
+- **Kalite Güvencesi & Teslimler:** `31 / 31` otomatik test, 17 sayfalık proje raporu (PDF/DOCX) ve 21 slaytlık sunum (PDF/PPTX).
 
 ---
 

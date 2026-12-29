@@ -1,5 +1,6 @@
 # Uçtan Uca Kalite Kontrol ve Test Raporu
 
+**Grup:** Group 1 — Network Benders  
 **Sorumlu:** Beyzanur Tiril (Kalite Kontrol & Kenar Durum Testleri)  
 **Test Tarihi:** `2026-12-28`  
 **Test Edilen Durum:** Final Sürüm — 7 Sekmeli Streamlit Uygulaması, Animasyonlu Full Graph Explorer, Çok Dilli AI Chef & 31/31 Otomatik Test
@@ -29,7 +30,7 @@
 | **Test seçicisi ve skor görünürlüğü** | `test.json` seçicisi arayüzde yoktu; küçük PPR skorları (`0.000009`) ayırt edilemiyordu; bilinmeyen malzeme uyarısı iki kez görünüyordu | `Cuisine Proximity` sekmesine `9.944` tariflik `clean_test.json` seçicisi eklendi; skorlar `:.8e` bilimsel biçime alındı; `show_warnings()` tek uyarı kutusu üretecek şekilde tekilleştirildi | Muhammad Hamza İqbal | `CLOSED` |
 | **Yazım hatası düğüm ayrışması** | `mayonaise` (781) kaydı `mayonnaise` (141) düğümünden ayrı duruyordu | `src/preprocess.py` eşanlamlı haritasına `"mayonaise": "mayonnaise"` eklendi ve tüm boru hattı yeniden çalıştırıldı (`mayonaise = 0`, toplam `4.738` kanonik malzeme) | Abdurrahman Güzel | `CLOSED` |
 | **Değerlendirme sızıntısı** | İlk çevrimdışı değerlendirme canlı motor yerine ayrı temel yöntemleri ölçüyordu | `src/eval.py` %85/%15 tabakalı ve sızıntısız gerçek IDF-PPR holdout (`Recall@10 = %41,05`), Adamic–Adar (`ROC-AUC = 0,9554`) ve 3 sinyalli mutfak tahminine (`Acc = %61,49`, `Macro-F1 = 0,5094`) geçirildi | Abdurrahman Güzel | `CLOSED` |
-| **Bağlamsız ikame gürültüsü** | Boş bağlamda (`[]`) `butter` yerine ilk sırada `black pepper` öneriliyordu | `src/engine.py` içine Mutfak-İçi İki Parçalı Karşı-Olgusal İkiz Eşleme (`k = 6`, `S ≥ 0,35`) eklendi; bağlamsız `butter` → `#1 vegetable oil`, `#2 olive oil` (`test_faz2_harun.py` ve `test_e2e.py` ile doğrulandı) | Harun Avcı | `CLOSED` |
+| **Bağlamsız ikame gürültüsü** | Boş bağlamda (`[]`) `butter` yerine ilk sırada `black pepper` öneriliyordu | `src/engine.py` içine Mutfak-İçi İki Parçalı Karşı-Olgusal İkiz Eşleme (`k = 6`, `S ≥ 0,35`) eklendi; bağlamsız `butter` → `#1 vegetable oil`, `#2 olive oil` (`test_graph_and_engine.py` ve `test_e2e.py` ile doğrulandı) | Harun Avcı | `CLOSED` |
 | **Ters arasındalık, düz Louvain & nadir düğüm** | NetworkX arasındalık PPMI'yı maliyet sanıyordu; eski Louvain skoru sabit skaler dönüyordu; `G_bi`-özel düğümler blueprint'te `KeyError` veriyordu | `distance = 1 / PPMI` dönüşümü, gerçek IDF ağırlıklı `P(mutfak \| topluluk)`, güvenli sözlük yedekleri ve 20 mutfak beyaz liste uyarısı eklendi | İbrahim Gündoğmuş | `CLOSED` |
 | **LLM parametre tipi & UI düzeni** | Gemini Protobuf `top_k = 3.0` ondalıklı gönderiyordu; `st.chat_input` sekmeler dışına taşıyordu; kırık yerel symlink'ler repoya girmişti | `dispatch_tool_call()` içine katı float→int dönüşümü, `st.form` sohbet kutusu, `width="stretch"` uyumu ve `.gitignore` temizliği eklendi | Muhammad Hamza İqbal | `CLOSED` |
 | **Çok dilli AI Şef araç çevirisi** | Türkçe sorularda Gemini araçlara ham Türkçe kelimeler (`tavuk`, `yumurta`) gönderdiği için bu malzemeler `unknown_ingredients` olarak eleniyordu | `src/agent_tools.py` araç şemaları ve sistem talimatı herhangi bir dilden İngilizce kanonik adlara zorunlu çeviri + çoklu araç çağrısı yapacak şekilde güncellendi; canlı Türkçe ve Almanca testlerde `unknown_ingredients = []` doğrulandı | Muhammad Hamza İqbal | `CLOSED` |
@@ -38,7 +39,7 @@
 
 ## 3. Otomatik Test Özeti (`pytest`)
 
-- Faz 1 Kontrat Testleri (`tests/test_contracts.py`): `14 / 14 PASS`
-- Faz 2 Graf & 4 Motor Fonksiyonu Testleri (`tests/test_faz2_harun.py`): `8 / 8 PASS`
+- Kontrat ve Veri Şeması Testleri (`tests/test_contracts.py`): `14 / 14 PASS`
+- Graf ve Öneri/İkame/Profil Motoru Testleri (`tests/test_graph_and_engine.py`): `8 / 8 PASS`
 - Uçtan Uca Arayüz, Full Graph Explorer & Regresyon Testleri (`tests/test_e2e.py`): `9 / 9 PASS`
 - **Toplam:** **`31 / 31 PASS`** (`python -B -m pytest -p no:cacheprovider -v`)

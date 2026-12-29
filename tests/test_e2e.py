@@ -2,7 +2,7 @@ from __future__ import annotations
 
 """Uçtan Uca Arayüz ve Kenar Durum Testleri.
 
-Sahip: Beyzanur Tiril (Faz 4 — Kalite Kontrol & Kenar Durum Testleri)
+Sahip: Beyzanur Tiril (Kalite Kontrol & Kenar Durum Testleri)
 Çapraz İnceleme: Abdurrahman Güzel
 
 Testler Streamlit'in AppTest aracıyla app.py'yi tarayıcı açmadan çalıştırır:

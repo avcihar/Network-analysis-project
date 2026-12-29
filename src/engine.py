@@ -3,8 +3,8 @@ from __future__ import annotations
 """Deterministik Graf Sorgu ve Öneri Motoru (4 Çekirdek Fonksiyon).
 
 Sahipler:
-- Harun Avcı: recommend_recipes(), find_contextual_substitutes() (Faz 2 — Tamamlandı)
-- İbrahim Gündoğmuş: predict_recipe_profile(), build_recipe_blueprint() (Faz 2 — Tamamlandı)
+- Harun Avcı: recommend_recipes(), find_contextual_substitutes()
+- İbrahim Gündoğmuş: predict_recipe_profile(), build_recipe_blueprint()
 Girdi: artifacts/ altındaki graf, küme ve embedding çıktıları
 Çıktı: src.contracts içinde tanımlı deterministik yanıt zarfı sözlükleri
 """

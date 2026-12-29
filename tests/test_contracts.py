@@ -1,9 +1,6 @@
 from __future__ import annotations
 
-"""Faz 1 Kontrat Şemaları, Doğrulayıcılar ve Örnek Veri Birim Testleri.
-
-Sahip: Harun Avcı
-"""
+"""Kontrat Şemaları, Doğrulayıcılar ve Örnek Veri Birim Testleri."""
 
 import csv
 import json

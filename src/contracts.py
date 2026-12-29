@@ -2,7 +2,7 @@ from __future__ import annotations
 
 """Modüller Arası Kontrat Şemaları ve Otomatik Doğrulayıcılar.
 
-Sahip: Harun Avcı (Faz 1 — Sistem Mimarisi & Kontratlar)
+Sahip: Harun Avcı (Sistem Mimarisi & Kontratlar)
 Sürüm: 1.0.0
 
 Bu modül 5 kişilik ekibin `artifacts/` ve `src/engine.py` üzerinden

@@ -2,7 +2,7 @@ from __future__ import annotations
 
 """Tarif-Malzeme Bipartite ve PPMI-Ağırlıklı Projeksiyon Graf Oluşturucu.
 
-Sahip: Harun Avcı (Faz 2 — Graf ve Öneri/İkame Matematiği)
+Sahip: Harun Avcı (Graf ve Öneri/İkame Matematiği)
 Çapraz İnceleme: Abdurrahman Güzel
 Kontrat Sabitleri:
 - Bipartite tarif düğüm ön eki: src.config.RECIPE_NODE_PREFIX ("recipe::")

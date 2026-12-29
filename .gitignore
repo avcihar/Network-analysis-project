@@ -28,7 +28,6 @@ artifacts/*.kv.*
 artifacts/*.npy
 artifacts/*.npz
 
-# Kişisel / Yerel Raporlar ve Ajan Klasörleri (GitHub'a yüklenmez)
-docs/harun_faz2_rapor.md
+# Yerel Ajan Klasörleri (GitHub'a yüklenmez)
 .agents/
 .claude/
