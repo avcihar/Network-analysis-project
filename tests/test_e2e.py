@@ -95,9 +95,9 @@ def test_butter_substitute_avoids_flour_in_tomato_chicken_context() -> None:
 
 
 @needs_models
-def test_context_free_butter_substitute_bug_006() -> None:
-    """BUG-006 regresyon: bağlam verilmediğinde tereyağı ikamesi black pepper
-    veya all-purpose flour yerine gerçek yağ ikamelerini öne çıkarmalıdır.
+def test_context_free_butter_substitute() -> None:
+    """Bağlam verilmediğinde tereyağı ikamesinin black pepper veya
+    all-purpose flour yerine gerçek yağ ikamelerini öne çıkardığını doğrular.
     """
     app = _submit(
         _open_app(),
@@ -149,12 +149,12 @@ def test_analytics_tab_shows_network_summary() -> None:
 
 @needs_models
 def test_no_duplicate_warning_and_test_dataset_selector_and_ai_chef_form() -> None:
-    """BUG-001, BUG-003, AI Şef form sekmesi ve agent_tools float top_k düzeltmelerini doğrular."""
-    # BUG-003: Bilinmeyen malzeme uyarısı tek kutu olmalı (çift uyarı yok)
+    """Tekil uyarı kutusu, test.json veri seti seçicisi, AI Şef form sekmesi ve float top_k dönüşümünü doğrular."""
+    # Bilinmeyen malzeme uyarısı tek kutu olmalı (çift uyarı yok)
     app = _submit(_open_app(), "Find Recipes", Available_ingredients="garlic, bilinmeyen_urun_123")
     assert len(app.warning) == 1
 
-    # BUG-001: test.json veri seti seçicisi ile mutfak tahmini
+    # test.json veri seti seçicisi ile mutfak tahmini
     app2 = _open_app()
     app2.radio(key="cuisine_input_mode").set_value("Select recipe from test dataset").run()
     _assert_no_crash(app2)

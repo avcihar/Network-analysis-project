@@ -75,10 +75,9 @@
 └── docs/
     ├── test_report.md              # Uçtan uca QA ve regresyon test raporu (31/31 PASS)
     └── report/
-        ├── FlavorGraph_Report.pdf                         # 18 sayfalık akademik dönem projesi raporu
-        ├── FlavorGraph_Presentation2.pdf                  # 21 slaytlık final sunumu (PDF)
-        ├── FlavorGraph_Presentation2.pptx                 # 21 slaytlık düzenlenebilir PowerPoint
-        └── FlavorGraph_Presentation2_Savunma_Rehberi.pdf  # 5 konuşmacılık savunma ve jüri S&C rehberi
+        ├── FlavorGraph_Report.pdf            # 17 sayfalık akademik dönem projesi raporu
+        ├── FlavorGraph_Presentation.pdf      # 21 slaytlık final sunumu (PDF)
+        └── FlavorGraph_Presentation.pptx     # 21 slaytlık düzenlenebilir PowerPoint
 ```
 
 ---
@@ -96,7 +95,7 @@
 - **Faz 1 — Kontrat & NLP Ön İşleme (`TAMAMLANDI`):** 11 kontrat doğrulayıcısı ve `6.714 → 4.738` kanonik malzeme temizliği.
 - **Faz 2 — Çizgeler, SNA & Motor (`TAMAMLANDI`):** `G_bi`, `G_proj`, ters-PPMI arasındalık, Louvain (`Q = 0,4624`), 64B Node2Vec, IDF-PPR, 3 katmanlı ikame, 3 sinyalli profil ve tarif taslağı.
 - **Faz 3 — Sızıntısız Değerlendirme, Görselleştirme & Çok Dilli AI Chef (`TAMAMLANDI`):** 85/15 doğrulama (`eval_report.json`), Gephi haritaları, 7 sekmeli Streamlit uygulaması ve animasyonlu `Full Graph Explorer`.
-- **Faz 4 — Uçtan Uca QA, Rapor & Sunum (`TAMAMLANDI`):** `31 / 31` otomatik test, 18 sayfalık akademik rapor, 21 slaytlık sunum (PDF/PPTX) ve savunma rehberi.
+- **Faz 4 — Uçtan Uca QA, Rapor & Sunum (`TAMAMLANDI`):** `31 / 31` otomatik test, 17 sayfalık akademik rapor ve 21 slaytlık sunum (PDF/PPTX).
 
 ---
 

@@ -132,7 +132,7 @@ class TestHarunFaz2Integration(unittest.TestCase):
         self.assertEqual(bad["substitutes"], [])
         self.assertTrue(bad["warnings"])
 
-        # BUG-006 regresyon: Bağlamsız butter ikamesi black pepper/flour yerine gerçek yağlar önermeli
+        # Bağlamsız butter ikamesi black pepper/flour yerine gerçek yağlar önermeli
         no_ctx = find_contextual_substitutes("butter", [], top_k=5)
         names = [c["ingredient"] for c in no_ctx["substitutes"]]
         self.assertEqual(len(names), 5)

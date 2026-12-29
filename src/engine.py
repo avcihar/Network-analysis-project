@@ -340,7 +340,7 @@ def _compute_counterfactual_twin_scores(
     target: str,
 ) -> dict[str, float]:
     """Bipartite graf üzerinde mutfak-içi karşı-olgusal ikiz (counterfactual twin)
-    eşleşmesiyle hedef malzemenin paradigmatik ikame skorlarını hesaplar (BUG-006).
+    eşleşmesiyle hedef malzemenin paradigmatik ikame skorlarını hesaplar.
 
     Her hedef tarif r1 (t içeren) için aynı mutfaktan t içermeyen en yakın ikiz tarifler r2
     (r1 \\ {t} IDF-kosinüs + Jaccard ağırlığı) eşlenir. Boyut-düzeltmeli net artış
